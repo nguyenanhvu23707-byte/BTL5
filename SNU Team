@@ -1,0 +1,2467 @@
+# naval_strike_tk.py  — Cyberpunk Dark Theme
+# Giao diện tối kiểu cyberpunk: deep-navy + neon-cyan + neon-green + hot-pink
+# Logic game GIỮ NGUYÊN 100% từ bản gốc; chỉ thay đổi phần giao diện (UI).
+
+
+
+
+from __future__ import annotations
+import json, os, random, tkinter as tk
+from dataclasses import dataclass
+from typing import List, Optional, Tuple, Dict, Set
+import math
+
+
+
+
+# ── Âm thanh ──────────────────────────────────────────────────────────────────
+try:
+  import pygame
+  pygame.mixer.pre_init(frequency=44100, size=-16, channels=2, buffer=512)
+  pygame.mixer.init()
+  _PYGAME_OK = True
+except Exception:
+  _PYGAME_OK = False
+
+
+
+
+_MUSIC_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Nhạc nền.mp3")
+_PLACEMENT_MUSIC_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Chọn tàu.mp3")
+_BATTLE_MUSIC_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Trong trận.mp3")
+_CLICK1_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Click1.mp3")
+_CLICK2_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Click2.mp3")
+_PIU_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Piu.mp3")
+_NOPE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Nope.mp3")
+_S1_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "S1.mp3")
+_WIN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Win.mp3")
+_DEFEAT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Defeat.mp3")
+_TING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Ting.mp3")
+
+
+_CURRENT_TRACK = None
+
+
+_click2_channel = None
+
+
+
+
+def _get_click2_channel():
+   global _click2_channel
+   if not _PYGAME_OK:
+       return None
+   try:
+       if _click2_channel is None:
+           pygame.mixer.set_num_channels(8)
+           _click2_channel = pygame.mixer.Channel(2)
+       return _click2_channel
+   except Exception:
+       return None
+
+
+
+
+def _music_play():
+  global _CURRENT_TRACK
+  if not _PYGAME_OK: return
+  try:
+      if _CURRENT_TRACK == _MUSIC_FILE and pygame.mixer.music.get_busy(): return
+      pygame.mixer.music.load(_MUSIC_FILE)
+      pygame.mixer.music.set_volume(0.5)
+      pygame.mixer.music.play(loops=-1)
+      _CURRENT_TRACK = _MUSIC_FILE
+  except Exception: pass
+
+
+
+
+def _placement_music_play():
+  global _CURRENT_TRACK
+  if not _PYGAME_OK: return
+  try:
+      if _CURRENT_TRACK == _PLACEMENT_MUSIC_FILE and pygame.mixer.music.get_busy(): return
+      pygame.mixer.music.load(_PLACEMENT_MUSIC_FILE)
+      pygame.mixer.music.set_volume(0.5)
+      pygame.mixer.music.play(loops=-1)
+      _CURRENT_TRACK = _PLACEMENT_MUSIC_FILE
+  except Exception: pass
+
+
+
+
+def _battle_music_play():
+  global _CURRENT_TRACK
+  if not _PYGAME_OK: return
+  try:
+      if _CURRENT_TRACK == _BATTLE_MUSIC_FILE and pygame.mixer.music.get_busy(): return
+      pygame.mixer.music.load(_BATTLE_MUSIC_FILE)
+      pygame.mixer.music.set_volume(0.5)
+      pygame.mixer.music.play(loops=-1)
+      _CURRENT_TRACK = _BATTLE_MUSIC_FILE
+  except Exception: pass
+
+
+
+
+def _music_stop():
+  global _CURRENT_TRACK
+  if not _PYGAME_OK: return
+  try:
+      pygame.mixer.music.stop()
+      _CURRENT_TRACK = None
+  except Exception: pass
+
+
+
+
+def _click1_play():
+   if not _PYGAME_OK: return
+   try:
+       snd = pygame.mixer.Sound(_CLICK1_FILE)
+       snd.set_volume(0.8)
+       snd.play()
+   except Exception: pass
+
+
+
+
+def _click2_play():
+   if not _PYGAME_OK: return
+   ch = _get_click2_channel()
+   if ch is None: return
+   try:
+       snd = pygame.mixer.Sound(_CLICK2_FILE)
+       snd.set_volume(0.6)
+       ch.play(snd, loops=-1)
+   except Exception: pass
+
+
+
+
+def _click2_stop():
+   if not _PYGAME_OK: return
+   ch = _get_click2_channel()
+   if ch is None: return
+   try:
+       ch.stop()
+   except Exception: pass
+
+
+def _piu_play():
+   """Phát âm thanh khi người chơi bắn TRÚNG tàu địch."""
+   if not _PYGAME_OK: return
+   try:
+       snd = pygame.mixer.Sound(_PIU_FILE)
+       snd.set_volume(0.9)
+       snd.play()
+   except Exception: pass
+
+
+def _nope_play():
+   """Phát âm thanh khi người chơi bắn TRƯỢT (miss) trên bản đồ địch."""
+   if not _PYGAME_OK: return
+   try:
+       snd = pygame.mixer.Sound(_NOPE_FILE)
+       snd.set_volume(0.9)
+       snd.play()
+   except Exception: pass
+
+
+def _s1_play():
+   """Phát âm thanh khi AI bắn sang bản đồ người chơi (dù trúng hay trượt)."""
+   if not _PYGAME_OK: return
+   try:
+       snd = pygame.mixer.Sound(_S1_FILE)
+       snd.set_volume(0.9)
+       snd.play()
+   except Exception: pass
+
+
+def _win_play():
+   """Phát âm thanh khi người chơi CHIẾN THẮNG."""
+   if not _PYGAME_OK: return
+   try:
+       snd = pygame.mixer.Sound(_WIN_FILE)
+       snd.set_volume(1.0)
+       snd.play()
+   except Exception: pass
+
+
+def _defeat_play():
+   """Phát âm thanh khi người chơi THUA CUỘC."""
+   if not _PYGAME_OK: return
+   try:
+       snd = pygame.mixer.Sound(_DEFEAT_FILE)
+       snd.set_volume(1.0)
+       snd.play()
+   except Exception: pass
+
+
+def _ting_play():
+   """Phát âm thanh khi người chơi nhấn Mua hoặc Trang bị trong Cửa hàng."""
+   if not _PYGAME_OK: return
+   try:
+       snd = pygame.mixer.Sound(_TING_FILE)
+       snd.set_volume(0.9)
+       snd.play()
+   except Exception: pass
+
+
+
+
+# ── Cyberpunk Palette ─────────────────────────────────────────────────────────
+C = {
+  "bg":        "#0a0f1e",
+  "bg2":       "#0d1526",
+  "bg3":       "#111e35",
+  "border":    "#1a3a5c",
+  "cyan":      "#00e5ff",
+  "cyan_dim":  "#0a9fbf",
+  "green":     "#00ff8c",
+  "green_dim": "#00a85a",
+  "pink":      "#ff2d78",
+  "pink_dim":  "#991848",
+  "gold":      "#ffd700",
+  "orange":    "#ff8c00",
+  "white":     "#e0f0ff",
+  "grey":      "#4a6080",
+  "grey2":     "#2a3f5c",
+  "hit_bg":    "#3a1500",
+  "miss_bg":   "#001a33",
+  "sunk_bg":   "#2d0010",
+  "ship_bg":   "#003322",
+  "mine_bg":   "#2d1800",
+}
+
+
+
+
+FONT_TITLE = ("Courier New", 30, "bold")
+FONT_HEAD  = ("Courier New", 13, "bold")
+FONT_MED   = ("Courier New", 11, "bold")
+FONT_SMALL = ("Courier New", 10)
+FONT_TINY  = ("Courier New", 9)
+FONT_LOG   = ("Courier New", 10)
+
+
+
+
+STATE_FILE = "naval_strike_state.json"
+ROWS = "ABCDEFGHIJ"
+
+
+
+
+# shape="line" = tàu thẳng thông thường; shape="square" = tàu 2x2
+SHIP_CONFIGS = [
+  {"name": "Tàu Sân Bay", "size": 5, "emoji": "🛳",  "shape": "line"},
+  {"name": "Thiết Giáp",  "size": 4, "emoji": "⚓",  "shape": "line"},
+  {"name": "Tuần Dương",  "size": 3, "emoji": "🚢",  "shape": "line"},
+  {"name": "Tàu Vuông",   "size": 4, "emoji": "🟦",  "shape": "square"},
+  {"name": "Khu Trục",    "size": 2, "emoji": "⛵",  "shape": "line"},
+]
+
+
+
+
+DEFAULT_SKINS = [
+  {"id":"default","name":"Mặc Định","price":0,"owned":True,"equipped":True,"bonus":0,"emoji":"🎨"},
+  {"id":"navy","name":"Hải Quân","price":50,"owned":False,"equipped":False,"bonus":5,"emoji":"⚓"},
+  {"id":"rust","name":"Gỉ Sét","price":80,"owned":False,"equipped":False,"bonus":8,"emoji":"🔩"},
+  {"id":"ghost","name":"Vô Hình","price":120,"owned":False,"equipped":False,"bonus":12,"emoji":"👻"},
+  {"id":"gold","name":"Hoàng Kim","price":200,"owned":False,"equipped":False,"bonus":20,"emoji":"🏅"},
+  {"id":"storm","name":"Bão Tố","price":150,"owned":False,"equipped":False,"bonus":15,"emoji":"⛈"},
+  {"id":"platinum","name":"Bạch Kim","price":300,"owned":False,"equipped":False,"bonus":30,"emoji":"⚪"},
+  {"id":"dragon","name":"Rồng Biển","price":500,"owned":False,"equipped":False,"bonus":50,"emoji":"🐉"},
+  {"id":"fire","name":"Hỏa Diệm","price":200,"owned":False,"equipped":False,"bonus":20,"emoji":"🔥"},
+  {"id":"ice","name":"Băng Giá","price":250,"owned":False,"equipped":False,"bonus":25,"emoji":"❄️"},
+  {"id":"neon","name":"Neon","price":350,"owned":False,"equipped":False,"bonus":35,"emoji":"🌈"},
+]
+
+
+
+
+SKILL_LOADOUT_MAX = 3
+DEFAULT_SKILL_SHOP = [
+  {"id":"radar","name":"Radar","emoji":"📡","price":30,"desc":"Quét vùng 3×3, hiển thị số ô có tàu","qty":0,"equipped":False},
+  {"id":"sonar","name":"Sonar","emoji":"🔊","price":60,"desc":"Quét vùng 5×5, hiển thị số ô có tàu","qty":0,"equipped":False},
+  {"id":"bomb","name":"Bom Chùm","emoji":"💣","price":50,"desc":"Tấn công vùng 3×3 cùng lúc","qty":0,"equipped":False},
+  {"id":"cluster","name":"Cluster Bomb","emoji":"💥","price":80,"desc":"Tấn công hình chữ thập (hàng + cột quanh ô chọn)","qty":0,"equipped":False},
+  {"id":"shield","name":"Khiên","emoji":"🛡","price":40,"desc":"Chặn 1 đòn — tàu bị trúng không bị lộ vị trí","qty":0,"equipped":False},
+  {"id":"repair_shield","name":"Hồi Phục Khiên","emoji":"🛡️","price":55,"desc":"Tái kích hoạt khiên thêm 1 lần","qty":0,"equipped":False},
+  {"id":"missile","name":"Tên Lửa","emoji":"🚀","price":90,"desc":"Bắn thẳng hàng dọc 3 ô liên tiếp từ ô bạn chọn","qty":0,"equipped":False},
+  {"id":"guided","name":"Tên Lửa Dẫn Đường","emoji":"🎯","price":120,"desc":"Chọn ô — tên lửa tự tìm tàu gần nhất và bắn trúng","qty":0,"equipped":False},
+  {"id":"torpedo","name":"Torpedo","emoji":"🐟","price":100,"desc":"Bắn xuyên cả hàng ngang, gây sát thương liên tiếp","qty":0,"equipped":False},
+  {"id":"scout","name":"Máy Bay Trinh Sát","emoji":"✈️","price":90,"desc":"Quét toàn bộ 1 hàng hoặc cột, lộ vị trí tàu","qty":0,"equipped":False},
+  {"id":"flare","name":"Pháo Sáng","emoji":"🔥","price":70,"desc":"Làm lộ toàn bộ 1 con tàu ngẫu nhiên của địch","qty":0,"equipped":False},
+  {"id":"emp","name":"EMP","emoji":"⚡","price":90,"desc":"Đối thủ mất lượt tiếp theo","qty":0,"equipped":False},
+  {"id":"double_shot","name":"Double Shot","emoji":"🎯","price":110,"desc":"Bắn 2 lần liên tiếp trong cùng 1 lượt","qty":0,"equipped":False},
+  {"id":"repair","name":"Repair","emoji":"🔧","price":75,"desc":"Hồi phục 1 lần trúng đạn cho tàu ngẫu nhiên của bạn","qty":0,"equipped":False},
+  {"id":"mine","name":"Thủy Lôi","emoji":"💣","price":85,"desc":"Đặt mìn — khi AI bắn vào ô đó sẽ bị mất lượt","qty":0,"equipped":False},
+]
+
+
+
+
+AI_SKILL_POOL = ["bomb","cluster","missile","torpedo","shield","repair_shield","emp","double_shot","repair"]
+
+
+
+
+# ── UI helpers ────────────────────────────────────────────────────────────────
+
+
+
+
+def make_btn(parent, text, command=None, width=18, accent=None, dim=False, danger=False):
+  if accent is None: accent = C["cyan"]
+  fg = C["grey2"] if dim else (C["pink"] if danger else accent)
+  b = tk.Button(parent, text=text, command=command, width=width,
+                font=FONT_MED, fg=fg, bg=C["bg3"],
+                activebackground=C["bg2"], activeforeground=C["white"],
+                relief="flat", bd=0, padx=8, pady=5,
+                cursor="hand2" if not dim else "arrow",
+                state="disabled" if dim else "normal",
+                highlightbackground=fg, highlightthickness=1, highlightcolor=fg)
+  return b
+
+
+
+
+def sep(parent, color=None):
+  if color is None: color = C["border"]
+  return tk.Frame(parent, height=1, bg=color)
+
+
+
+
+# ── Core Logic ────────────────────────────────────────────────────────────────
+
+
+
+
+@dataclass
+class Ship:
+  name: str; size: int; hits: int = 0
+  positions: Optional[List[Tuple[int,int]]] = None
+  orientation: str = "h"
+  shape: str = "line"   # "line" hoặc "square"
+  def __post_init__(self):
+      if self.positions is None: self.positions = []
+  @property
+  def is_sunk(self): return self.hits >= self.size
+  def hit(self): self.hits += 1
+
+
+
+
+def _get_square_cells(r, c):
+   """Trả về 4 ô hình vuông 2x2 bắt đầu từ (r,c) là góc trên-trái."""
+   return [(r, c), (r, c+1), (r+1, c), (r+1, c+1)]
+
+
+
+
+class Board:
+  def __init__(self, size=10):
+      self.size=size
+      self.grid=[[None]*size for _ in range(size)]
+      self.ships=[]; self.shots=set()
+  def is_valid(self,r,c): return 0<=r<self.size and 0<=c<self.size
+  def get_cells(self,sz,r,c,ori):
+      cells=[]
+      for i in range(sz):
+          nr=r+i if ori=="v" else r; nc=c+i if ori=="h" else c
+          if not self.is_valid(nr,nc): return None
+          cells.append((nr,nc))
+      return cells
+  def get_cells_for_ship(self, ship, r, c, ori):
+      """Lấy danh sách ô phụ thuộc vào shape của tàu."""
+      if ship.shape == "square":
+          cells = _get_square_cells(r, c)
+          if any(not self.is_valid(nr, nc) for nr, nc in cells):
+              return None
+          return cells
+      return self.get_cells(ship.size, r, c, ori)
+  def can_place(self,ship,r,c,ori):
+      if ship.shape == "square":
+          cells = _get_square_cells(r, c)
+          if any(not self.is_valid(nr, nc) for nr, nc in cells):
+              return False
+          return all(self.grid[nr][nc] is None for nr, nc in cells)
+      cells=self.get_cells(ship.size,r,c,ori)
+      if not cells: return False
+      return all(self.grid[row][col] is None for row,col in cells)
+  def place_ship(self,ship,r,c,ori):
+      ship.orientation=ori
+      cells=self.get_cells_for_ship(ship, r, c, ori)
+      if not cells: return False
+      for row,col in cells: self.grid[row][col]=ship
+      ship.positions=cells; self.ships.append(ship); return True
+  def receive_shot(self,r,c):
+      key=f"{r},{c}"
+      if key in self.shots: return {"result":"already"}
+      self.shots.add(key)
+      ship=self.grid[r][c]
+      if ship:
+          ship.hit()
+          return {"result":"sunk" if ship.is_sunk else "hit","ship":ship}
+      return {"result":"miss"}
+  @property
+  def all_sunk(self): return all(s.is_sunk for s in self.ships)
+  def auto_place(self,configs):
+      self.grid=[[None]*self.size for _ in range(self.size)]; self.ships=[]; self.shots=set()
+      for cfg in configs:
+          ship=Ship(cfg["name"],cfg["size"],shape=cfg.get("shape","line")); placed=False; tries=0
+          while not placed and tries<200:
+              tries+=1; r=random.randrange(self.size); c=random.randrange(self.size)
+              if ship.shape == "square":
+                  ori = "h"
+                  # Đảm bảo góc trên-trái hợp lệ cho 2x2
+                  r = random.randrange(self.size - 1)
+                  c = random.randrange(self.size - 1)
+              else:
+                  ori="h" if random.random()<0.5 else "v"
+              if self.can_place(ship,r,c,ori): self.place_ship(ship,r,c,ori); placed=True
+
+
+
+
+class Player:
+  def __init__(self,name,board): self.name=name; self.board=board
+  def take_shot(self,r,c,eb): return eb.receive_shot(r,c)
+
+
+
+
+class Human(Player):
+  def __init__(self,board): super().__init__("Bạn",board)
+
+
+
+
+class EasyAI(Player):
+  def __init__(self,board):
+      super().__init__("Máy (Dễ)",board); self.tried=set()
+  def random_shot(self,eb):
+      while True:
+          r=random.randrange(10); c=random.randrange(10); key=f"{r},{c}"
+          if key not in self.tried:
+              self.tried.add(key); res=self.take_shot(r,c,eb); return {"r":r,"c":c,**res}
+
+
+
+
+class HardAI(Player):
+  def __init__(self,board):
+      super().__init__("Máy (Khó)",board); self.tried=set(); self.queue=[]; self.hit_sequence=[]
+      n=random.randint(1,3); chosen=random.choices(AI_SKILL_POOL,k=n)
+      self.ai_skills={}
+      for sk in chosen: self.ai_skills[sk]=self.ai_skills.get(sk,0)+1
+      self.ai_shield_active=False; self.ai_double_shot_pending=False; self._turn=0
+  def _pick_random(self,eb):
+      cands=[(r,c) for r in range(10) for c in range(10) if f"{r},{c}" not in self.tried]
+      return random.choice(cands) if cands else None
+  def _pick_target(self,eb):
+      while self.queue:
+          r,c=self.queue.pop(0)
+          if 0<=r<10 and 0<=c<10 and f"{r},{c}" not in self.tried: return (r,c)
+      return self._pick_random(eb)
+  def _fire_at(self,r,c,eb):
+      key=f"{r},{c}"; self.tried.add(key); res=self.take_shot(r,c,eb)
+      if res["result"]=="hit": self.hit_sequence.append((r,c)); self._add_targets(r,c)
+      elif res["result"]=="sunk": self.queue.clear(); self.hit_sequence.clear()
+      return {"r":r,"c":c,**res}
+  def _add_targets(self,r,c):
+      for dr,dc in [(0,1),(0,-1),(1,0),(-1,0)]:
+          nr,nc=r+dr,c+dc
+          if 0<=nr<10 and 0<=nc<10 and f"{nr},{nc}" not in self.tried: self.queue.append((nr,nc))
+  def _use_bomb(self,r,c,eb):
+      hits=0; sunk=[]
+      for dr in(-1,0,1):
+          for dc in(-1,0,1):
+              nr,nc=r+dr,c+dc
+              if not(0<=nr<10 and 0<=nc<10): continue
+              k=f"{nr},{nc}"
+              if k in self.tried: continue
+              self.tried.add(k); res2=self.take_shot(nr,nc,eb)
+              if res2["result"]=="hit": hits+=1; self.hit_sequence.append((nr,nc)); self._add_targets(nr,nc)
+              elif res2["result"]=="sunk": hits+=1; sunk.append(res2["ship"].name); self.queue.clear(); self.hit_sequence.clear()
+      return {"skill":"bomb","r":r,"c":c,"hits":hits,"sunk":sunk}
+  def _use_cluster(self,r,c,eb):
+      hits=0; sunk=[]; cells=[(r,c)]+[(r+dr,c+dc) for dr,dc in((0,1),(0,-1),(1,0),(-1,0))]
+      for nr,nc in cells:
+          if not(0<=nr<10 and 0<=nc<10): continue
+          k=f"{nr},{nc}"
+          if k in self.tried: continue
+          self.tried.add(k); res2=self.take_shot(nr,nc,eb)
+          if res2["result"]=="hit": hits+=1; self.hit_sequence.append((nr,nc)); self._add_targets(nr,nc)
+          elif res2["result"]=="sunk": hits+=1; sunk.append(res2["ship"].name); self.queue.clear(); self.hit_sequence.clear()
+      return {"skill":"cluster","r":r,"c":c,"hits":hits,"sunk":sunk}
+  def _use_missile(self,r,c,eb):
+      hits=0; sunk=[]
+      for dr in range(3):
+          nr=r+dr
+          if not(0<=nr<10): continue
+          k=f"{nr},{c}"
+          if k in self.tried: continue
+          self.tried.add(k); res2=self.take_shot(nr,c,eb)
+          if res2["result"]=="hit": hits+=1; self.hit_sequence.append((nr,c)); self._add_targets(nr,c)
+          elif res2["result"]=="sunk": hits+=1; sunk.append(res2["ship"].name); self.queue.clear(); self.hit_sequence.clear()
+      return {"skill":"missile","r":r,"c":c,"hits":hits,"sunk":sunk}
+  def _use_torpedo(self,r,eb):
+      hits=0; sunk=[]
+      for nc in range(10):
+          k=f"{r},{nc}"
+          if k in self.tried: continue
+          self.tried.add(k); res2=self.take_shot(r,nc,eb)
+          if res2["result"]=="hit": hits+=1; self.hit_sequence.append((r,nc)); self._add_targets(r,nc)
+          elif res2["result"]=="sunk": hits+=1; sunk.append(res2["ship"].name); self.queue.clear(); self.hit_sequence.clear()
+      return {"skill":"torpedo","r":r,"c":0,"hits":hits,"sunk":sunk}
+  def _decide_skill(self,eb):
+      dmg=[s for s in self.board.ships if 0<s.hits<s.size]
+      if dmg:
+          if self.ai_skills.get("shield",0)>0 and not self.ai_shield_active and random.random()<0.5: return "shield"
+          if self.ai_skills.get("repair_shield",0)>0 and not self.ai_shield_active and random.random()<0.4: return "repair_shield"
+          if self.ai_skills.get("repair",0)>0 and random.random()<0.35: return "repair"
+      if self.ai_skills.get("emp",0)>0 and random.random()<0.25: return "emp"
+      if self.ai_skills.get("double_shot",0)>0 and random.random()<0.33: return "double_shot"
+      off=[sk for sk in("bomb","cluster","missile","torpedo") if self.ai_skills.get(sk,0)>0]
+      if off and random.random()<0.40: return random.choice(off)
+      return None
+  def random_shot(self,eb):
+      self._turn+=1
+      if self.ai_double_shot_pending:
+          self.ai_double_shot_pending=False; t=self._pick_target(eb)
+          if t: return {**self._fire_at(*t,eb),"skill_log":"🎯🎯 DOUBLE SHOT lần 2!"}
+          return {"r":0,"c":0,"result":"miss","skill_log":"🎯🎯 DOUBLE SHOT lần 2 — hết ô!"}
+      sk=self._decide_skill(eb)
+      if sk:
+          self.ai_skills[sk]-=1
+          if sk=="shield": self.ai_shield_active=True; return {"r":-1,"c":-1,"result":"skill_only","skill_used":"shield","skill_log":"🛡 AI kích hoạt KHIÊN! Chặn 1 đòn tiếp theo."}
+          if sk=="repair_shield": self.ai_shield_active=True; return {"r":-1,"c":-1,"result":"skill_only","skill_used":"repair_shield","skill_log":"🛡️ AI dùng HỒI PHỤC KHIÊN! Khiên hoạt động lại."}
+          if sk=="emp": return {"r":-1,"c":-1,"result":"skill_only","skill_used":"emp","ai_emp_used":True,"skill_log":"⚡ AI dùng EMP! Bạn mất lượt tiếp theo!"}
+          if sk=="double_shot":
+              self.ai_double_shot_pending=True; t=self._pick_target(eb)
+              if t is None: return {"r":0,"c":0,"result":"miss","skill_used":"double_shot","skill_log":"🎯🎯 AI dùng DOUBLE SHOT"}
+              r2=self._fire_at(*t,eb); return {**r2,"skill_used":"double_shot","skill_log":f"🎯🎯 AI DOUBLE SHOT — bắn lần 1 tại {ROWS[t[0]]}{t[1]+1}"}
+          if sk=="repair":
+              dmg=[s for s in self.board.ships if 0<s.hits<s.size]
+              if dmg: ts=random.choice(dmg); ts.hits=max(0,ts.hits-1); return {"r":-1,"c":-1,"result":"skill_only","skill_used":"repair","ai_repair_done":ts.name,"skill_log":f"🔧 AI dùng REPAIR — hồi phục {ts.name}!"}
+              else: self.ai_skills[sk]=self.ai_skills.get(sk,0)+1
+          t=self._pick_target(eb)
+          if t is None: return {"r":0,"c":0,"result":"miss"}
+          r,c=t
+          if sk=="bomb": rs=self._use_bomb(r,c,eb); rs["skill_log"]=f"💣 AI BOM CHÙM tại {ROWS[r]}{c+1} — Trúng {rs['hits']} ô!"; return rs
+          if sk=="cluster": rs=self._use_cluster(r,c,eb); rs["skill_log"]=f"💥 AI CLUSTER BOMB tại {ROWS[r]}{c+1} — Trúng {rs['hits']} ô!"; return rs
+          if sk=="missile": rs=self._use_missile(r,c,eb); rs["skill_log"]=f"🚀 AI TÊN LỬA từ {ROWS[r]}{c+1} — Trúng {rs['hits']} ô!"; return rs
+          if sk=="torpedo": rs=self._use_torpedo(r,eb); rs["skill_log"]=f"🐟 AI TORPEDO hàng {ROWS[r]} — Trúng {rs['hits']} ô!"; return rs
+      t=self._pick_target(eb)
+      if t is None: return {"r":0,"c":0,"result":"miss"}
+      return self._fire_at(*t,eb)
+
+
+
+
+# ── Persistence ───────────────────────────────────────────────────────────────
+
+
+
+
+def load_state():
+  if os.path.exists(STATE_FILE):
+      try:
+          with open(STATE_FILE,"r",encoding="utf-8") as f: st=json.load(f)
+          if "skins" not in st or not isinstance(st["skins"],list): st["skins"]=DEFAULT_SKINS
+          else:
+              saved_ids={s["id"] for s in st["skins"]}
+              for sk in DEFAULT_SKINS:
+                  if sk["id"] not in saved_ids: st["skins"].append(dict(sk))
+              sd={s["id"]:s for s in DEFAULT_SKINS}
+              for s in st["skins"]: d=sd.get(s["id"],{}); s["bonus"]=d.get("bonus",0); s["emoji"]=d.get("emoji","🎨")
+          if "skill_shop" not in st or not isinstance(st["skill_shop"],list): st["skill_shop"]=[dict(s) for s in DEFAULT_SKILL_SHOP]
+          else:
+              seen=set(); deduped=[]
+              for s in st["skill_shop"]:
+                  sid=s.get("id")
+                  if sid in seen: continue
+                  seen.add(sid); deduped.append(s)
+              st["skill_shop"]=deduped
+              sids={s["id"] for s in st["skill_shop"]}
+              for sk in DEFAULT_SKILL_SHOP:
+                  if sk["id"] not in sids: st["skill_shop"].append(dict(sk))
+              dm={s["id"]:s for s in DEFAULT_SKILL_SHOP}
+              for s in st["skill_shop"]:
+                  d=dm.get(s["id"],{}); s["desc"]=d.get("desc",s.get("desc","")); s["emoji"]=d.get("emoji",s.get("emoji",""))
+                  s["name"]=d.get("name",s.get("name",s["id"])); s["price"]=d.get("price",s.get("price",0))
+                  s.setdefault("equipped",False); s.setdefault("qty",0)
+                  if s.get("equipped") and s.get("qty",0)<=0: s["equipped"]=False
+          return st
+      except Exception: pass
+  return {"coins_saved":100,"wins_saved":0,"skins":DEFAULT_SKINS,"skill_shop":[dict(s) for s in DEFAULT_SKILL_SHOP]}
+
+
+
+
+def save_state(st):
+  with open(STATE_FILE,"w",encoding="utf-8") as f: json.dump(st,f,ensure_ascii=False,indent=2)
+
+
+
+
+# ── Ship Status Widget ────────────────────────────────────────────────────────
+
+
+class ShipStatusWidget(tk.Frame):
+   NAME_WIDTH_PX = 120
+   PIP_SIZE      = 12
+   PIP_GAP       = 4
+   ROW_GAP       = 10
+
+
+   def __init__(self, parent, reveal_ships=False):
+       super().__init__(parent, bg=C["bg"])
+       self.reveal_ships = reveal_ships
+       self._rows = []
+       self._built = False
+
+
+   def init_ships(self, ships):
+       for w in self.winfo_children():
+           w.destroy()
+       self._rows.clear()
+       for ship in ships:
+           rf = tk.Frame(self, bg=C["bg"])
+           rf.pack(fill="x", pady=(0, self.ROW_GAP))
+
+
+           nl = tk.Label(rf, text=ship.name, font=FONT_TINY,
+                         fg=C["grey"], bg=C["bg"], anchor="w",
+                         width=14)
+           nl.pack(side="left", padx=(0, 6))
+
+
+           pip_canvas = tk.Frame(rf, bg=C["bg"])
+           pip_canvas.pack(side="left")
+           pips = []
+           # size ô hiển thị = số ô thực tế (4 ô cho tàu vuông)
+           for i in range(ship.size):
+               p = tk.Label(pip_canvas, text="■",
+                            font=("Courier New", 9, "bold"),
+                            fg=C["grey2"], bg=C["bg"],
+                            width=1, anchor="center")
+               p.pack(side="left", padx=2)
+               pips.append(p)
+
+
+           xl = tk.Label(rf, text="✕", font=("Courier New", 9, "bold"),
+                         fg=C["pink"], bg=C["bg"])
+           xl.pack(side="left", padx=(4, 0))
+           xl.pack_forget()
+
+
+           self._rows.append((nl, pips, xl))
+       self._built = True
+
+
+   def update_status(self, ships):
+       if not self._built or len(self._rows) != len(ships):
+           return
+       for (nl, pips, xl), ship in zip(self._rows, ships):
+           if ship.is_sunk:
+               nl.config(fg=C["pink"])
+               for p in pips:
+                   p.config(fg=C["pink_dim"])
+               xl.pack(side="left", padx=(4, 0))
+           else:
+               if self.reveal_ships:
+                   nl.config(fg=C["cyan"])
+                   for p in pips:
+                       p.config(fg=C["green"])
+               else:
+                   nl.config(fg=C["grey"])
+                   for p in pips:
+                       p.config(fg=C["grey2"])
+               xl.pack_forget()
+
+
+   def reset(self):
+       for w in self.winfo_children():
+           w.destroy()
+       self._rows.clear()
+       self._built = False
+
+
+
+
+# ── Grid Widget ───────────────────────────────────────────────────────────────
+
+
+
+
+class GridWidget(tk.Frame):
+   def __init__(self, parent, click_cb=None):
+       super().__init__(parent, bg=C["bg"])
+       self.click_cb = click_cb
+       self.cells = {}
+       self._build()
+
+
+   def _build(self):
+       tk.Label(self, text="", width=2, font=FONT_TINY,
+                fg=C["grey"], bg=C["bg"]).grid(row=0, column=0)
+       for c in range(10):
+           tk.Label(self, text=str(c + 1), width=4, font=FONT_TINY,
+                    fg=C["cyan_dim"], bg=C["bg"]).grid(row=0, column=c + 1)
+       for r in range(10):
+           tk.Label(self, text=ROWS[r], width=2, font=FONT_TINY,
+                    fg=C["cyan_dim"], bg=C["bg"]).grid(row=r + 1, column=0)
+           for c in range(10):
+               b = tk.Button(
+                   self, text=" ", width=4, height=2,
+                   font=("Courier New", 9), fg=C["grey"], bg=C["bg2"],
+                   relief="flat", bd=0,
+                   activebackground=C["cyan_dim"],
+                   highlightbackground=C["border"], highlightthickness=1)
+               b.grid(row=r + 1, column=c + 1, padx=1, pady=1)
+               if self.click_cb:
+                   b.config(command=lambda rr=r, cc=c: self.click_cb(rr, cc),
+                            cursor="crosshair")
+               self.cells[(r, c)] = b
+
+
+   def paint_from_board(self, board, reveal_ships, show_shots):
+       for r in range(10):
+           for c in range(10):
+               b = self.cells[(r, c)]
+               ship = board.grid[r][c]
+               key = f"{r},{c}"
+               shot = (key in board.shots) if show_shots else False
+               if shot:
+                   if ship:
+                       if ship.is_sunk:
+                           b.config(text="X", bg=C["sunk_bg"], fg=C["pink"])
+                       else:
+                           b.config(text="*", bg=C["hit_bg"], fg=C["orange"])
+                   else:
+                       b.config(text="·", bg=C["miss_bg"], fg=C["cyan_dim"])
+               else:
+                   if reveal_ships and ship:
+                       b.config(text="■", bg=C["ship_bg"], fg=C["green"])
+                   else:
+                       b.config(text=" ", bg=C["bg2"], fg=C["grey"])
+
+
+
+
+# ── App (Controller) ──────────────────────────────────────────────────────────
+
+
+
+
+class App(tk.Tk):
+  def __init__(self):
+      super().__init__()
+      self.title("⚔ NAVAL STRIKE")
+      self.geometry("1400x800")
+      self.minsize(1100, 700)
+      self.configure(bg=C["bg"])
+      saved=load_state()
+      self.coins=int(saved.get("coins_saved",100)); self.easy_wins=int(saved.get("wins_saved",0))
+      self.skins=saved.get("skins",DEFAULT_SKINS); self.skill_shop=saved.get("skill_shop",[dict(s) for s in DEFAULT_SKILL_SHOP])
+      if not any(s.get("equipped") for s in self.skins): self.skins[0]["equipped"]=True
+      else:
+          found=False
+          for s in self.skins:
+              if s.get("equipped"):
+                  if not found: found=True
+                  else: s["equipped"]=False
+      self.hard_unlocked=self.easy_wins>=3; self.current_difficulty="easy"; self.round=1
+      self.player_turn=True; self.score=0; self.combo=0; self.max_combo=0
+      self.total_hits=0; self.total_turns=0; self.phase=None
+      self.skills={}; self.active_skill=None; self.shield_active=False
+      self.emp_active=False; self.ai_emp_active=False; self.double_shot_pending=False
+      self.mine_cells=set(); self._ai_turn_depth=0
+      self.human_board=None; self.ai_board=None; self.human=None; self.ai=None
+      self.orientation="h"; self.selected_ship_idx=None; self.player_ships=[]
+      self._current_screen=None
+      self.screens={}; self._build_screens(); self.show("intro")
+
+
+  def persist(self):
+      save_state({"coins_saved":self.coins,"wins_saved":self.easy_wins,"skins":self.skins,"skill_shop":self.skill_shop})
+
+
+  def equipped_skills(self): return [s for s in self.skill_shop if s.get("equipped") and s.get("qty",0)>0]
+  def equipped_skin(self): return next((s for s in self.skins if s.get("equipped")),self.skins[0])
+
+
+  def _build_screens(self):
+      con=tk.Frame(self,bg=C["bg"]); con.pack(fill="both",expand=True)
+      con.grid_rowconfigure(0,weight=1); con.grid_columnconfigure(0,weight=1)
+      self.screens["intro"]=IntroScreen(con,self)
+      self.screens["difficulty"]=DifficultyScreen(con,self)
+      self.screens["shop"]=ShopScreen(con,self)
+      self.screens["placement"]=PlacementScreen(con,self)
+      self.screens["battle"]=BattleScreen(con,self)
+      self.screens["gameover"]=GameOverScreen(con,self)
+      for f in self.screens.values(): f.grid(row=0,column=0,sticky="nsew")
+
+
+  _MUSIC_SCREENS={"intro","shop"}
+
+
+  def show(self,name):
+      if self._current_screen == "difficulty" and name != "difficulty":
+          _click2_stop()
+      if name in self._MUSIC_SCREENS:
+          _music_play()
+      elif name=="placement":
+          _placement_music_play()
+      elif name=="battle":
+          _battle_music_play()
+      elif name=="difficulty":
+          pass
+      else:
+          _music_stop()
+      self._current_screen = name
+      self.screens[name].tkraise()
+      if hasattr(self.screens[name],"on_show"): self.screens[name].on_show()
+
+
+  def update_unlocks(self): self.hard_unlocked=self.easy_wins>=3
+
+
+  def start_game(self):
+      _click1_play()
+      if self.hard_unlocked: self.show("difficulty")
+      else: self.current_difficulty="easy"; self.start_placement()
+
+
+  def start_placement(self):
+      self.phase="placement"; self.orientation="h"; self.selected_ship_idx=None
+      self.human_board=Board(10)
+      self.player_ships=[Ship(cfg["name"],cfg["size"],shape=cfg.get("shape","line")) for cfg in SHIP_CONFIGS]
+      self.show("placement")
+
+
+  def confirm_placement(self):
+      if not self.human_board or len(self.human_board.ships)<len(SHIP_CONFIGS): self.toast("Đặt tất cả tàu trước!","warn"); return
+      self.ai_board=Board(10); self.ai_board.auto_place(SHIP_CONFIGS)
+      self.human=Human(self.human_board)
+      self.ai=HardAI(self.ai_board) if self.current_difficulty=="hard" else EasyAI(self.ai_board)
+      self.start_battle()
+
+
+  def start_battle(self):
+      self.phase="battle"; self.score=0; self.combo=0; self.max_combo=0; self.total_hits=0; self.total_turns=0
+      self.player_turn=True; self.skills={sk["id"]:1 for sk in self.skill_shop if sk.get("equipped") and sk.get("qty",0)>0}
+      self.active_skill=None; self.shield_active=False; self.emp_active=False; self.ai_emp_active=False
+      self.double_shot_pending=False; self.mine_cells=set(); self._ai_turn_depth=0
+      self.show("battle"); self.toast("⚔ Trận chiến bắt đầu!","info")
+      self.battle_log("⚔ Trận chiến bắt đầu!","system")
+      self.battle_log(f"Chế độ: {'💀 KHÓ' if self.current_difficulty=='hard' else '🌊 DỄ'}","system")
+      if self.current_difficulty=="hard" and isinstance(self.ai,HardAI):
+          meta={s["id"]:s for s in DEFAULT_SKILL_SHOP}
+          parts=[f"{meta.get(sid,{}).get('emoji','')} {meta.get(sid,{}).get('name',sid)}×{qty}" for sid,qty in self.ai.ai_skills.items()]
+          self.battle_log(f"💀 AI loadout: {'  '.join(parts) if parts else '(không có)'}","system")
+
+
+  def end_game(self,player_won):
+      self.phase="gameover"; self.screens["battle"].stop_timer(); self._ai_turn_depth=0
+      coins_earned=(self.score//10)+(50 if self.current_difficulty=="hard" else 20) if player_won else 5
+      skin_bonus=0
+      if player_won:
+          _win_play()
+          skin_bonus=int(self.equipped_skin().get("bonus",0)); coins_earned+=skin_bonus
+      else:
+          _defeat_play()
+      self.coins+=int(coins_earned)
+      if player_won and self.current_difficulty=="easy" and self.easy_wins<3: self.easy_wins+=1
+      self.update_unlocks(); self.persist()
+      self.screens["gameover"].set_result(player_won,coins_earned,self.score,self.total_hits,self.total_turns,self.coins,skin_bonus)
+      self.show("gameover")
+
+
+  def toast(self,msg,kind="info"):
+      for scr in self.screens.values():
+          if hasattr(scr,"show_toast"): scr.show_toast(msg,kind)
+
+
+  def battle_log(self,msg,tag="system"): self.screens["battle"].add_log(msg,tag)
+
+
+  _CLICK_SKILLS={"radar","sonar","bomb","cluster","missile","guided","torpedo","scout","mine"}
+
+
+  def use_skill(self,sk):
+      if not self.player_turn or self.phase!="battle": return
+      if self.skills.get(sk,0)<=0: self.toast("Hết kỹ năng!","warn"); return
+      if sk=="shield": self.skills["shield"]-=1; self._consume_skill("shield"); self.shield_active=True; self.toast("🛡 Khiên kích hoạt! Chặn 1 đòn & ẩn vị trí.","info"); self.battle_log("🛡 Kích hoạt KHIÊN","system"); self.refresh_battle_ui(); return
+      if sk=="repair_shield": self.skills["repair_shield"]-=1; self._consume_skill("repair_shield"); self.shield_active=True; self.toast("🛡️ Hồi Phục Khiên! Khiên được kích hoạt lại.","info"); self.battle_log("🛡️ HỒI PHỤC KHIÊN","system"); self.refresh_battle_ui(); return
+      if sk=="emp": self.skills["emp"]-=1; self._consume_skill("emp"); self.emp_active=True; self.toast("⚡ EMP! AI bỏ qua lượt tới.","info"); self.battle_log("⚡ EMP kích hoạt — AI mất 1 lượt!","system"); self.end_player_turn(); return
+      if sk=="repair": self.skills["repair"]-=1; self._consume_skill("repair"); self._do_repair(); return
+      if sk=="flare": self.skills["flare"]-=1; self._consume_skill("flare"); self._do_flare(); return
+      if sk=="double_shot": self.skills["double_shot"]-=1; self._consume_skill("double_shot"); self.double_shot_pending=True; self.toast("🎯🎯 Double Shot! Bắn 2 lần lượt này.","info"); self.battle_log("🎯🎯 DOUBLE SHOT — bạn được bắn thêm 1 lần!","system"); self.refresh_battle_ui(); return
+      hints={"radar":"📡 Chọn ô trung tâm để quét RADAR 3×3","sonar":"🔊 Chọn ô trung tâm để quét SONAR 5×5","bomb":"💣 Chọn ô trung tâm để BOM CHÙM 3×3","cluster":"💥 Chọn ô trung tâm để CLUSTER BOMB (chữ thập)","missile":"🚀 Chọn ô bắt đầu — TÊN LỬA bắn dọc 3 ô xuống","torpedo":"🐟 Chọn ô bắt đầu — TORPEDO bắn xuyên hàng ngang","scout":"✈️ Chọn ô bất kỳ — trinh sát toàn bộ hàng của ô đó","mine":"💣 Chọn ô trên bản đồ địch để đặt THỦY LÔI","guided":"🎯 Chọn ô gợi ý — TÊN LỬA tự tìm tàu gần ô bạn chọn"}
+      self.active_skill=sk; self.toast(hints.get(sk,"Chọn ô!"),"info"); self.refresh_battle_ui()
+
+
+  def _consume_skill(self,skill_id):
+      sk=next((s for s in self.skill_shop if s["id"]==skill_id),None)
+      if sk and sk.get("qty",0)>0:
+          sk["qty"]-=1
+          if sk["qty"]==0: sk["equipped"]=False
+          self.persist()
+
+
+  def _scan_count(self,r,c,radius):
+      count=0
+      for dr in range(-radius,radius+1):
+          for dc in range(-radius,radius+1):
+              nr,nc=r+dr,c+dc
+              if 0<=nr<10 and 0<=nc<10 and f"{nr},{nc}" not in self.ai_board.shots and self.ai_board.grid[nr][nc]: count+=1
+      return count
+
+
+  def _do_repair(self):
+      dmg=[s for s in self.human_board.ships if 0<s.hits<s.size]
+      if not dmg: self.toast("🔧 Không có tàu nào cần sửa!","warn"); return
+      t=random.choice(dmg); t.hits=max(0,t.hits-1); self.toast(f"🔧 Đã sửa tàu {t.name}!","info"); self.battle_log(f"🔧 REPAIR — phục hồi {t.name}","system"); self.refresh_grids(); self.refresh_battle_ui()
+
+
+  def _do_flare(self):
+      hidden=[s for s in self.ai_board.ships if not s.is_sunk]
+      if not hidden: self.toast("🔥 Không còn tàu nào để trinh sát!","warn"); return
+      t=random.choice(hidden); cs=", ".join(f"{ROWS[r]}{c+1}" for r,c in t.positions)
+      self.toast(f"🔥 PHÁO SÁNG: {t.name} tại {cs}!","sunk"); self.battle_log(f"🔥 PHÁO SÁNG — lộ {t.name}: {cs}","system")
+      battle=self.screens["battle"]
+      for r,c in t.positions:
+          if f"{r},{c}" not in self.ai_board.shots: battle.enemy_grid.cells[(r,c)].config(bg="#332200",fg=C["gold"])
+      self.after(2000,self.refresh_grids); self.end_player_turn()
+
+
+  def _do_bomb(self,r,c):
+      hits=0
+      for dr in(-1,0,1):
+          for dc in(-1,0,1):
+              nr,nc=r+dr,c+dc
+              if 0<=nr<10 and 0<=nc<10 and f"{nr},{nc}" not in self.ai_board.shots:
+                  res=self.human.take_shot(nr,nc,self.ai_board)
+                  if res["result"] in("hit","sunk"): hits+=1; self.total_hits+=1; self.score+=80
+      self.total_turns+=1; return hits
+
+
+  def _do_cluster(self,r,c):
+      hits=0; cells=[(r,c)]+[(r+dr,c+dc) for dr,dc in((0,1),(0,-1),(1,0),(-1,0))]
+      for nr,nc in cells:
+          if not(0<=nr<10 and 0<=nc<10) or f"{nr},{nc}" in self.ai_board.shots: continue
+          res=self.human.take_shot(nr,nc,self.ai_board)
+          if res["result"] in("hit","sunk"): hits+=1; self.total_hits+=1; self.score+=90
+      self.total_turns+=1; return hits
+
+
+  def _do_torpedo(self,r,c):
+      hits=0
+      for nc in range(10):
+          if f"{r},{nc}" in self.ai_board.shots: continue
+          res=self.human.take_shot(r,nc,self.ai_board)
+          if res["result"] in("hit","sunk"): hits+=1; self.total_hits+=1; self.score+=110
+      self.total_turns+=1; return hits
+
+
+  def _do_scout(self,r,c):
+      found=[f"{ROWS[r]}{nc+1}" for nc in range(10) if self.ai_board.grid[r][nc] and f"{r},{nc}" not in self.ai_board.shots]
+      msg=f"✈️ TRINH SÁT hàng {ROWS[r]}: {'tàu tại '+', '.join(found) if found else 'không có tàu'}"
+      self.toast(msg,"info"); self.battle_log(msg,"system")
+      battle=self.screens["battle"]
+      for nc in range(10):
+          if self.ai_board.grid[r][nc] and f"{r},{nc}" not in self.ai_board.shots: battle.enemy_grid.cells[(r,nc)].config(bg="#002200",fg=C["green"])
+      self.after(2000,self.refresh_grids)
+
+
+  def _do_missile(self,r,c):
+      hits=0
+      for dr in range(3):
+          nr=r+dr
+          if not(0<=nr<10) or f"{nr},{c}" in self.ai_board.shots: continue
+          res=self.human.take_shot(nr,c,self.ai_board)
+          if res["result"] in("hit","sunk"): hits+=1; self.total_hits+=1; self.score+=100
+      self.total_turns+=1; return hits
+
+
+  def _do_guided(self,r,c):
+      for rad in range(0,10):
+          for dr in range(-rad,rad+1):
+              for dc in range(-rad,rad+1):
+                  nr,nc=r+dr,c+dc
+                  if not(0<=nr<10 and 0<=nc<10) or f"{nr},{nc}" in self.ai_board.shots: continue
+                  if self.ai_board.grid[nr][nc]:
+                      res=self.human.take_shot(nr,nc,self.ai_board); self.total_turns+=1
+                      if res["result"] in("hit","sunk"): self.total_hits+=1; self.score+=120
+                      return True
+      return False
+
+
+  def player_fire(self,r,c):
+      if not self.player_turn or self.phase!="battle": return
+      key=f"{r},{c}"
+      if key in self.ai_board.shots: self.toast("Ô đã bắn!","warn"); return
+      if self.active_skill:
+          sk=self.active_skill; self.skills[sk]-=1; self._consume_skill(sk); self.active_skill=None
+          if sk=="radar": count=self._scan_count(r,c,1); self.battle_log(f"📡 RADAR: Phát hiện {count} ô có tàu","system"); self.toast(f"📡 RADAR: {count} ô nghi ngờ!","info"); self.end_player_turn(); self.refresh_battle_ui(); return
+          if sk=="sonar": count=self._scan_count(r,c,2); self.battle_log(f"🔊 SONAR 5×5: Phát hiện {count} ô có tàu","system"); self.toast(f"🔊 SONAR: {count} ô nghi ngờ!","info"); self.end_player_turn(); self.refresh_battle_ui(); return
+          if sk=="bomb":
+              hits=self._do_bomb(r,c)
+              if hits>0: _piu_play()
+              else: _nope_play()
+              self.toast(f"💣 BOM: Trúng {hits} ô!","sunk" if hits>0 else "warn"); self.refresh_battle_ui(); self.refresh_grids()
+              if self.ai_board.all_sunk: self.end_game(True); return
+              self.end_player_turn(); return
+          if sk=="cluster":
+              hits=self._do_cluster(r,c)
+              if hits>0: _piu_play()
+              else: _nope_play()
+              self.toast(f"💥 CLUSTER: Trúng {hits} ô!","sunk" if hits>0 else "warn"); self.refresh_battle_ui(); self.refresh_grids()
+              if self.ai_board.all_sunk: self.end_game(True); return
+              self.end_player_turn(); return
+          if sk=="missile":
+              hits=self._do_missile(r,c)
+              if hits>0: _piu_play()
+              else: _nope_play()
+              self.toast(f"🚀 TÊN LỬA: Trúng {hits} ô!","sunk" if hits>0 else "warn"); self.refresh_battle_ui(); self.refresh_grids()
+              if self.ai_board.all_sunk: self.end_game(True); return
+              self.end_player_turn(); return
+          if sk=="torpedo":
+              hits=self._do_torpedo(r,c)
+              if hits>0: _piu_play()
+              else: _nope_play()
+              self.toast(f"🐟 TORPEDO: Trúng {hits} hàng {ROWS[r]}!","sunk" if hits>0 else "warn"); self.refresh_battle_ui(); self.refresh_grids()
+              if self.ai_board.all_sunk: self.end_game(True); return
+              self.end_player_turn(); return
+          if sk=="scout": self._do_scout(r,c); self.end_player_turn(); self.refresh_battle_ui(); return
+          if sk=="guided":
+              hit=self._do_guided(r,c)
+              if hit: _piu_play()
+              else: _nope_play()
+              self.battle_log(f"🎯 TÊN LỬA DẪN ĐƯỜNG — {'TRÚNG' if hit else 'không tìm thấy'}!","system"); self.toast("🎯 TÊN LỬA: TRÚNG tàu địch!" if hit else "🎯 Không tìm thấy tàu gần đây!","sunk" if hit else "warn"); self.refresh_battle_ui(); self.refresh_grids()
+              if self.ai_board.all_sunk: self.end_game(True); return
+              self.end_player_turn(); return
+          if sk=="mine":
+              km=f"{r},{c}"
+              if km in self.ai_board.shots: self.toast("💣 Ô đã bắn rồi, chọn ô khác!","warn"); self.skills[sk]+=1; return
+              self.mine_cells.add(km); self.battle_log(f"💣 THỦY LÔI đặt tại {ROWS[r]}{c+1}","system"); self.toast(f"💣 Thủy lôi đặt tại {ROWS[r]}{c+1}!","info"); self.screens["battle"].enemy_grid.cells[(r,c)].config(bg=C["mine_bg"],text="M",fg=C["orange"]); self.end_player_turn(); self.refresh_battle_ui(); return
+          self.end_player_turn(); return
+      res=self.human.take_shot(r,c,self.ai_board); self.total_turns+=1
+      if res["result"] in("hit","sunk"):
+          _piu_play()
+          self.combo+=1; self.max_combo=max(self.max_combo,self.combo); base=100; cb=self.combo*20 if self.combo>1 else 0
+          self.score+=base+cb; self.total_hits+=1
+          if res["result"]=="sunk": ship=res["ship"]; self.battle_log(f"💥 ĐÁNH CHÌM {ship.name}!","sunk"); self.toast(f"ĐÁNH CHÌM! {ship.name} — BẮN TIẾP!","sunk")
+          else: self.battle_log(f"🎯 Bắn TRÚNG! (+{base+cb} điểm) — BẮN TIẾP!","hit"); self.toast(f"TRÚNG! +{base+cb} — BẮN TIẾP!","hit")
+          if self.combo>1: self.toast(f"CHUỖI x{self.combo}! +{self.combo*20} BONUS","combo")
+          self.refresh_battle_ui(); self.refresh_grids()
+          if self.ai_board.all_sunk: self.end_game(True); return
+          return
+      elif res["result"]=="miss":
+          _nope_play()
+          self.combo=0; self.battle_log(f"Miss tại {ROWS[r]}{c+1} — đổi lượt!","miss")
+      self.refresh_battle_ui(); self.refresh_grids()
+      if self.ai_board.all_sunk: self.end_game(True); return
+      self.end_player_turn()
+
+
+  def end_player_turn(self):
+      if self.double_shot_pending:
+          self.double_shot_pending=False; self.battle_log("🎯🎯 DOUBLE SHOT — bắn lần 2!","system"); self.toast("🎯🎯 Bắn lần 2!","combo"); self.screens["battle"].start_timer(); self.refresh_battle_ui(); return
+      self.player_turn=False; self.refresh_battle_ui(); self.after(700,self.ai_turn)
+
+
+  def ai_turn(self):
+      if self.phase!="battle": return
+      battle=self.screens["battle"]
+      if self._ai_turn_depth==0: battle.start_timer()
+      self._ai_turn_depth+=1
+      if self.emp_active:
+          self.emp_active=False; self.battle_log("⚡ EMP! Máy mất lượt này.","system"); self.player_turn=True; self._ai_turn_depth=0; battle.start_timer(); self.refresh_battle_ui(); return
+      res=self.ai.random_shot(self.human_board); r=res.get("r",-1); c=res.get("c",-1); result=res.get("result","miss"); ship=res.get("ship")
+      sl=res.get("skill_log")
+      if sl: self.battle_log(sl,"ai"); self.toast(sl,"warn")
+      if result=="skill_only":
+          if res.get("ai_emp_used"): self.ai_emp_active=True
+          elif res.get("ai_repair_done"): self.refresh_grids()
+          self._ai_turn_depth=0; self.refresh_battle_ui(); self.player_turn=True
+          if self.ai_emp_active:
+              self.ai_emp_active=False; self.battle_log("⚡ AI EMP! Bạn mất lượt tiếp theo!","system"); self.toast("⚡ AI EMP — Bạn mất lượt!","warn"); self.refresh_battle_ui(); self.after(800,self._player_emp_skip)
+          else: battle.start_timer()
+          return
+      if "hits" in res:
+          for sn in res.get("sunk",[]): self.battle_log(f"💀 AI đánh chìm {sn} bằng skill!","ai"); self.toast(f"💀 AI đánh chìm {sn}!","warn")
+          # AI dùng skill bắn vào bản đồ người chơi — phát S1
+          _s1_play()
+          self.refresh_grids()
+          if self.human_board.all_sunk: self._ai_turn_depth=0; self.end_game(False); return
+          self._ai_turn_depth=0; self.player_turn=True; self.refresh_battle_ui(); battle.start_timer(); return
+      if isinstance(self.ai,HardAI) and self.ai.ai_double_shot_pending:
+          if r>=0:
+              sk=f"{r},{c}"
+              if sk in self.mine_cells: self.mine_cells.discard(sk); self.emp_active=True; self.battle_log(f"💣 THỦY LÔI nổ tại {ROWS[r]}{c+1}!","system"); self.toast("💣 THỦY LÔI NỔ! AI mất lượt!","sunk")
+              if result in("hit","sunk"):
+                  if not self.shield_active:
+                      if result=="sunk": self.battle_log(f"💀 Máy đánh chìm {ship.name} của bạn!","ai"); self.toast("💀 Máy đánh chìm tàu bạn!","warn")
+                      else: self.battle_log(f"⚡ Máy bắn TRÚNG tại {ROWS[r]}{c+1}!","ai")
+                      _s1_play()
+                      self.refresh_grids()
+                      if self.human_board.all_sunk: self._ai_turn_depth=0; self.end_game(False); return
+                  else:
+                      self.human_board.shots.discard(sk)
+                      if ship: ship.hits=max(0,ship.hits-1)
+                      self.battle_log("🛡 KHIÊN chặn đòn!","system"); self.toast("🛡 KHIÊN CHẶN & ẨN VỊ TRÍ!","info"); self.shield_active=False
+                      _s1_play()
+              else:
+                  _s1_play()
+                  self.battle_log(f"Máy bắn trượt tại {ROWS[r]}{c+1}","ai")
+              self.refresh_grids()
+          self.refresh_battle_ui(); self.after(700,self.ai_turn); return
+      if r>=0:
+          sk=f"{r},{c}"
+          if sk in self.mine_cells: self.mine_cells.discard(sk); self.emp_active=True; self.battle_log(f"💣 THỦY LÔI nổ tại {ROWS[r]}{c+1}!","system"); self.toast("💣 THỦY LÔI NỔ! AI mất lượt!","sunk")
+          if result in("hit","sunk"):
+              if not self.shield_active:
+                  if result=="sunk": self.battle_log(f"💀 Máy đánh chìm {ship.name} của bạn!","ai"); self.toast("💀 Máy đánh chìm tàu bạn!","warn")
+                  else: self.battle_log(f"⚡ Máy bắn TRÚNG tại {ROWS[r]}{c+1}! — bắn tiếp","ai")
+                  _s1_play()
+                  self.refresh_grids()
+                  if self.human_board.all_sunk: self._ai_turn_depth=0; self.end_game(False); return
+                  self.after(700,self.ai_turn); return
+              else:
+                  self.human_board.shots.discard(sk)
+                  if ship: ship.hits=max(0,ship.hits-1)
+                  self.battle_log("🛡 KHIÊN chặn đòn — vị trí tàu không bị lộ!","system"); self.toast("🛡 KHIÊN CHẶN & ẨN VỊ TRÍ!","info"); self.shield_active=False
+                  _s1_play()
+          else:
+              _s1_play()
+              self.battle_log(f"Máy bắn trượt tại {ROWS[r]}{c+1} — đổi lượt","ai")
+          self.refresh_grids()
+          if self.human_board.all_sunk: self._ai_turn_depth=0; self.end_game(False); return
+      self._ai_turn_depth=0
+      if self.ai_emp_active:
+          self.ai_emp_active=False; self.battle_log("⚡ AI EMP! Bạn mất lượt tiếp theo!","system"); self.toast("⚡ AI EMP — Bạn mất lượt!","warn"); self.player_turn=True; self.refresh_battle_ui(); self.after(800,self._player_emp_skip); return
+      self.player_turn=True; self.refresh_battle_ui(); battle.start_timer()
+
+
+  def _player_emp_skip(self):
+      if self.phase!="battle": return
+      self.battle_log("⏭ Lượt của bạn bị bỏ qua do AI EMP!","system"); self.toast("⏭ Lượt bị bỏ qua!","warn")
+      self.player_turn=False; self._ai_turn_depth=0; self.refresh_battle_ui(); self.after(700,self.ai_turn)
+
+
+  def refresh_intro_ui(self): self.screens["intro"].refresh()
+  def refresh_shop_ui(self): self.screens["shop"].refresh()
+  def refresh_placement_ui(self): self.screens["placement"].refresh()
+  def refresh_battle_ui(self): self.screens["battle"].refresh_ui()
+  def refresh_grids(self):
+      if self.phase=="placement": self.refresh_placement_ui()
+      elif self.phase=="battle": self.screens["battle"].refresh_grids()
+
+
+
+
+# ── Base Screen ───────────────────────────────────────────────────────────────
+
+
+
+
+class BaseScreen(tk.Frame):
+  def __init__(self,parent,app):
+      super().__init__(parent,bg=C["bg"]); self.app=app
+      self.toast_label=tk.Label(self,text="",font=FONT_MED,bg=C["bg"])
+      self.toast_label.place(relx=0.5,y=8,anchor="n")
+      self._toast_id=None
+
+
+  def show_toast(self,msg,kind="info"):
+      clrs={"info":C["cyan"],"warn":C["orange"],"hit":C["pink"],"sunk":C["gold"],"miss":C["cyan_dim"],"combo":C["gold"]}
+      self.toast_label.config(text=msg,fg=clrs.get(kind,C["cyan"]))
+      if self._toast_id: self.after_cancel(self._toast_id)
+      self._toast_id=self.after(2000,lambda:self.toast_label.config(text=""))
+
+
+
+
+# ── Intro Screen ──────────────────────────────────────────────────────────────
+
+
+class IntroScreen(BaseScreen):
+   _GRID_SPACING = 36
+   _PULSE_STEPS  = 60
+
+
+   def __init__(self, parent, app):
+       super().__init__(parent, app)
+       self.configure(bg=C["bg"])
+
+
+       self._bg_canvas = tk.Canvas(self, bg=C["bg"], highlightthickness=0)
+       self._bg_canvas.place(relx=0, rely=0, relwidth=1, relheight=1)
+       self._bg_canvas.bind("<Configure>", self._on_bg_resize)
+
+
+       self._center = tk.Frame(self, bg=C["bg"])
+       self._center.place(relx=0.5, rely=0.5, anchor="center")
+
+
+       self._build_content()
+
+
+       self._pulse_tick  = 0
+       self._anim_id     = None
+       self._glitch_id   = None
+       self._canvas_items = {}
+
+
+   def _build_content(self):
+       W = self._center
+
+
+       self._presenter = tk.Label(
+           W, text="S N U  T E A M  P R E S E N T S",
+           font=("Courier New", 9, "bold"),
+           fg=C["cyan_dim"], bg=C["bg"])
+       self._presenter.pack(pady=(0, 18))
+
+
+       logo_outer = tk.Frame(W, bg=C["bg"])
+       logo_outer.pack()
+
+
+       self._glow_canvas = tk.Canvas(
+           logo_outer, width=560, height=130,
+           bg=C["bg"], highlightthickness=0)
+       self._glow_canvas.pack()
+       self._draw_glow_rings(self._glow_canvas, 280, 65, base_alpha=0.18)
+
+
+       title_overlay = tk.Frame(logo_outer, bg=C["bg"])
+       title_overlay.place(relx=0.5, rely=0.5, anchor="center")
+
+
+       self._title_lbl = tk.Label(
+           title_overlay,
+           text="NAVAL  STRIKE",
+           font=("Courier New", 52, "bold"),
+           fg=C["cyan"], bg=C["bg"])
+       self._title_lbl.pack()
+
+
+       self._subtitle = tk.Label(
+           W, text="CHIẾN HẠM",
+           font=("Courier New", 20, "bold"),
+           fg=C["gold"], bg=C["bg"])
+       self._subtitle.pack(pady=(8, 0))
+
+
+       div_f = tk.Frame(W, bg=C["bg"])
+       div_f.pack(pady=(22, 0), fill="x")
+       tk.Frame(div_f, height=1, bg=C["cyan_dim"]).pack(fill="x", padx=40)
+
+
+       self._version = tk.Label(
+           W, text="SNU TEAM  •  BTL.05  •  TACTICAL NAVAL WARFARE",
+           font=("Courier New", 9),
+           fg=C["grey"], bg=C["bg"])
+       self._version.pack(pady=(10, 0))
+
+
+       self._info_lbl = tk.Label(
+           W, text="",
+           font=("Courier New", 10, "bold"),
+           fg=C["gold"], bg=C["bg"])
+       self._info_lbl.pack(pady=(18, 0))
+
+
+       btn_frame = tk.Frame(W, bg=C["bg"])
+       btn_frame.pack(pady=(22, 0))
+
+
+       self._start_btn = tk.Button(
+           btn_frame,
+           text="⚡   BẮT ĐẦU CHƠI",
+           command=self.app.start_game,
+           font=("Courier New", 13, "bold"),
+           fg=C["bg"], bg=C["cyan"],
+           activebackground=C["white"], activeforeground=C["bg"],
+           relief="flat", bd=0, padx=0, pady=0,
+           cursor="hand2",
+           width=28, height=2)
+       self._start_btn.pack(pady=(0, 12))
+
+
+       self._shop_btn = tk.Button(
+           btn_frame,
+           text="🏪   CỬA HÀNG VŨ KHÍ",
+           command=self._go_shop,
+           font=("Courier New", 11, "bold"),
+           fg=C["green"], bg=C["bg3"],
+           activebackground=C["bg2"], activeforeground=C["white"],
+           relief="flat", bd=0, padx=0, pady=0,
+           cursor="hand2",
+           width=28, height=2,
+           highlightbackground=C["green_dim"], highlightthickness=1)
+       self._shop_btn.pack(pady=(0, 12))
+
+
+       self._hard_btn = tk.Button(
+           btn_frame,
+           text="💀   CHẾ ĐỘ KHÓ  [ KHÓA 🔒 ]",
+           command=self._go_difficulty,
+           font=("Courier New", 11, "bold"),
+           fg=C["grey2"], bg=C["bg3"],
+           activebackground=C["bg2"], activeforeground=C["white"],
+           relief="flat", bd=0, padx=0, pady=0,
+           cursor="arrow",
+           width=28, height=2,
+           highlightbackground=C["grey2"], highlightthickness=1,
+           state="disabled")
+       self._hard_btn.pack(pady=(0, 0))
+
+
+       prog_frame = tk.Frame(W, bg=C["bg"])
+       prog_frame.pack(pady=(28, 0))
+
+
+       tk.Label(prog_frame,
+                text="TIẾN TRÌNH MỞ KHÓA  —  HOÀN THÀNH 3 VÒNG DỄ",
+                font=("Courier New", 9),
+                fg=C["grey"], bg=C["bg"]).pack()
+
+
+       self._progress_dots = tk.Label(
+           prog_frame, text="○ ○ ○",
+           font=("Courier New", 14, "bold"),
+           fg=C["cyan_dim"], bg=C["bg"])
+       self._progress_dots.pack(pady=(6, 0))
+
+
+   def _draw_glow_rings(self, canvas, cx, cy, base_alpha=0.18):
+       canvas.delete("glow")
+       glow_layers = [
+           (260, 62, "#003344", ""),
+           (220, 52, "#004455", ""),
+           (180, 42, "#005566", ""),
+           (140, 34, "#006677", ""),
+           (100, 26, "#008899", "gray50"),
+           (70,  18, "#00aabb", "gray50"),
+           (45,  12, "#00ccdd", "gray25"),
+       ]
+       for rx, ry, col, stip in glow_layers:
+           kw = dict(outline="", fill=col, tags="glow")
+           if stip:
+               kw["stipple"] = stip
+           canvas.create_oval(cx-rx, cy-ry, cx+rx, cy+ry, **kw)
+
+
+   def _update_glow_pulse(self, canvas, cx, cy, phase):
+       canvas.delete("pulse_ring")
+       intensity = 0.5 + 0.5 * math.sin(phase * 2 * math.pi)
+       r_val = int(0x00 + intensity * 0x00)
+       g_val = int(0x55 + intensity * 0x8a)
+       b_val = int(0x77 + intensity * 0x88)
+       col = f"#{r_val:02x}{g_val:02x}{b_val:02x}"
+       canvas.create_oval(cx-270, cy-64, cx+270, cy+64,
+                          outline=col, width=2,
+                          tags="pulse_ring")
+       canvas.create_oval(cx-274, cy-68, cx+274, cy+68,
+                          outline=C["border"], width=1,
+                          tags="pulse_ring")
+
+
+   def _on_bg_resize(self, event):
+       self._draw_bg(event.width, event.height)
+
+
+   def _draw_bg(self, w, h):
+       c = self._bg_canvas
+       c.delete("bg_grid")
+       c.delete("corner_lines")
+
+
+       gs = self._GRID_SPACING
+       for x in range(0, w + gs, gs):
+           for y in range(0, h + gs, gs):
+               c.create_rectangle(x, y, x+1, y+1,
+                                  fill=C["border"], outline="",
+                                  tags="bg_grid")
+
+
+       br = 40
+       bw = 2
+       bcol = C["cyan_dim"]
+       corners = [
+           ((0,    0),    (br, 0),   (0, br)),
+           ((w,    0),    (w-br, 0), (w, br)),
+           ((0,    h),    (br, h),   (0, h-br)),
+           ((w,    h),    (w-br, h), (w, h-br)),
+       ]
+       for (cx0,cy0),(cx1,cy1),(cx2,cy2) in corners:
+           c.create_line(cx0, cy0, cx1, cy1, fill=bcol, width=bw, tags="corner_lines")
+           c.create_line(cx0, cy0, cx2, cy2, fill=bcol, width=bw, tags="corner_lines")
+
+
+       rule_y = int(h * 0.10)
+       c.create_line(0, rule_y, w, rule_y,
+                     fill=C["border"], width=1, tags="corner_lines")
+
+
+       rule_y2 = int(h * 0.90)
+       c.create_line(0, rule_y2, w, rule_y2,
+                     fill=C["border"], width=1, tags="corner_lines")
+
+
+   def _animate(self):
+       self._pulse_tick = (self._pulse_tick + 1) % self._PULSE_STEPS
+       phase = self._pulse_tick / self._PULSE_STEPS
+
+
+       self._update_glow_pulse(self._glow_canvas, 280, 65, phase)
+
+
+       intensity = 0.5 + 0.5 * math.sin(phase * 2 * math.pi)
+       r_val = int(0x00)
+       g_val = int(0xbb + intensity * 0x2a)
+       b_val = int(0xcc + intensity * 0x33)
+       btn_col = f"#{r_val:02x}{g_val:02x}{b_val:02x}"
+       try:
+           self._start_btn.config(bg=btn_col)
+       except Exception:
+           pass
+
+
+       self._anim_id = self.after(33, self._animate)
+
+
+   def _stop_animate(self):
+       if self._anim_id:
+           self.after_cancel(self._anim_id)
+           self._anim_id = None
+
+
+   def on_show(self):
+       self.refresh()
+       self._stop_animate()
+       self._animate()
+       self.update_idletasks()
+       w = self._bg_canvas.winfo_width()
+       h = self._bg_canvas.winfo_height()
+       if w > 1 and h > 1:
+           self._draw_bg(w, h)
+
+
+   def _go_shop(self):
+       _click1_play()
+       self.app.show("shop")
+
+
+   def _go_difficulty(self):
+       if not self.app.hard_unlocked:
+           self.app.toast("Chưa mở khóa!", "warn")
+           return
+       _click1_play()
+       self.app.show("difficulty")
+
+
+   def refresh(self):
+       self.app.update_unlocks()
+
+
+       self._info_lbl.config(
+           text=f"💰  {self.app.coins} xu     |     Easy wins: {self.app.easy_wins}/3"
+                f"     |     Hard: {'✅ MỞ' if self.app.hard_unlocked else '🔒 KHÓA'}")
+
+
+       if self.app.hard_unlocked:
+           self._hard_btn.config(
+               text="💀   CHẾ ĐỘ KHÓ",
+               state="normal",
+               fg=C["pink"],
+               bg=C["bg3"],
+               cursor="hand2",
+               highlightbackground=C["pink_dim"])
+       else:
+           self._hard_btn.config(
+               text="💀   CHẾ ĐỘ KHÓ  [ KHÓA 🔒 ]",
+               state="disabled",
+               fg=C["grey2"],
+               bg=C["bg3"],
+               cursor="arrow",
+               highlightbackground=C["grey2"])
+
+
+       filled   = "●" * self.app.easy_wins
+       unfilled = "○" * (3 - self.app.easy_wins)
+       dots_str = "  ".join(list(filled) + list(unfilled))
+       dot_col  = C["cyan"] if self.app.easy_wins > 0 else C["grey"]
+       if self.app.easy_wins >= 3:
+           dot_col = C["gold"]
+       self._progress_dots.config(text=dots_str, fg=dot_col)
+
+
+
+
+# ── Difficulty Screen ─────────────────────────────────────────────────────────
+
+
+
+
+class DifficultyScreen(BaseScreen):
+   def __init__(self, parent, app):
+       super().__init__(parent, app)
+       self.configure(bg=C["bg"])
+
+
+       # Thanh viền trên — giữ nguyên
+       tk.Frame(self, height=3, bg=C["cyan"]).pack(side="top", fill="x")
+
+
+       # Outer container để căn giữa tuyệt đối
+       self._outer = tk.Frame(self, bg=C["bg"])
+       self._outer.pack(fill="both", expand=True)
+       self._outer.bind("<Configure>", self._on_resize)
+
+
+       # Center frame — toàn bộ nội dung nằm trong đây
+       self._center = tk.Frame(self._outer, bg=C["bg"])
+
+
+       # ── Tiêu đề ──────────────────────────────────────────
+       tk.Label(
+           self._center,
+           text="CHỌN ĐỘ KHÓ",
+           font=("Courier New", 22, "bold"),
+           fg=C["cyan"], bg=C["bg"]
+       ).pack(pady=(0, 40))   # 40px khoảng cách tiêu đề → thẻ
+
+
+       # ── Hai thẻ chế độ ────────────────────────────────────
+       cards = tk.Frame(self._center, bg=C["bg"])
+       cards.pack()
+
+
+       # Thẻ DỄ
+       ef = tk.Frame(
+           cards, bg=C["bg3"],
+           highlightbackground=C["cyan"], highlightthickness=2,
+           width=220, height=260
+       )
+       ef.grid(row=0, column=0, padx=20)
+       ef.pack_propagate(False)   # giữ cố định kích thước
+
+
+       # Spacer trên để căn giữa nội dung theo chiều dọc
+       tk.Frame(ef, bg=C["bg3"], height=20).pack()
+
+
+       tk.Label(ef, text="🌊", font=("Courier New", 28),
+                bg=C["bg3"]).pack()
+
+
+       tk.Frame(ef, bg=C["bg3"], height=20).pack()  # icon → tên: 20px
+
+
+       tk.Label(ef, text="DỄ", font=("Courier New", 16, "bold"),
+                fg=C["cyan"], bg=C["bg3"]).pack()
+
+
+       tk.Frame(ef, bg=C["bg3"], height=15).pack()  # tên → mô tả: 15px
+
+
+       tk.Label(ef, text="Random AI", font=FONT_SMALL,
+                fg=C["grey"], bg=C["bg3"]).pack()
+
+
+       tk.Frame(ef, bg=C["bg3"], height=35).pack()  # mô tả → nút: 35px
+
+
+       make_btn(ef, "CHỌN",
+                command=lambda: self.select("easy"),
+                width=14, accent=C["cyan"]).pack()
+
+
+       # Thẻ KHÓ
+       hf = tk.Frame(
+           cards, bg=C["bg3"],
+           highlightbackground=C["pink"], highlightthickness=2,
+           width=220, height=260
+       )
+       hf.grid(row=0, column=1, padx=20)
+       hf.pack_propagate(False)
+
+
+       tk.Frame(hf, bg=C["bg3"], height=20).pack()
+
+
+       tk.Label(hf, text="💀", font=("Courier New", 28),
+                bg=C["bg3"]).pack()
+
+
+       tk.Frame(hf, bg=C["bg3"], height=20).pack()
+
+
+       tk.Label(hf, text="KHÓ", font=("Courier New", 16, "bold"),
+                fg=C["pink"], bg=C["bg3"]).pack()
+
+
+       tk.Frame(hf, bg=C["bg3"], height=15).pack()
+
+
+       tk.Label(hf, text="Hunt & Target + Skills", font=FONT_SMALL,
+                fg=C["grey"], bg=C["bg3"]).pack()
+
+
+       tk.Frame(hf, bg=C["bg3"], height=35).pack()
+
+
+       self.hard_btn = make_btn(
+           hf, "CHỌN",
+           command=lambda: self.select("hard"),
+           width=14, accent=C["pink"]
+       )
+       self.hard_btn.pack()
+
+
+       # ── Nút Quay lại ──────────────────────────────────────
+       tk.Frame(self._center, bg=C["bg"], height=35).pack()  # thẻ → nút: 35px
+
+
+       make_btn(
+           self._center, "← QUAY LẠI",
+           command=self._go_back,
+           width=18        # ~220px tương đương width thẻ
+       ).pack()
+
+
+   def _on_resize(self, event):
+       """Căn giữa tuyệt đối theo cả 2 chiều khi cửa sổ thay đổi kích thước."""
+       self._center.update_idletasks()
+       cw = self._center.winfo_reqwidth()
+       ch = self._center.winfo_reqheight()
+       x = max(0, (event.width  - cw) // 2)
+       y = max(0, (event.height - ch) // 2)
+       self._center.place(x=x, y=y)
+
+
+   def on_show(self):
+       self.app.update_unlocks()
+       self.hard_btn.config(
+           state="normal" if self.app.hard_unlocked else "disabled"
+       )
+       if self.app.hard_unlocked:
+           _click2_play()
+
+
+   def _go_back(self):
+       _click2_stop()
+       self.app.show("intro")
+
+
+   def select(self, diff):
+       if diff == "hard" and not self.app.hard_unlocked:
+           self.app.toast("Chưa mở khóa!", "warn")
+           return
+       _click2_stop()
+       self.app.current_difficulty = diff
+       self.app.start_placement()
+
+
+
+
+# ── Shop Screen ───────────────────────────────────────────────────────────────
+
+
+
+
+class ShopScreen(BaseScreen):
+  def __init__(self,parent,app):
+      super().__init__(parent,app); self.configure(padx=16,pady=0); self._active_tab="skin"
+      tk.Frame(self,height=3,bg=C["cyan"]).pack(fill="x")
+      hdr=tk.Frame(self,bg=C["bg"],pady=8); hdr.pack(fill="x")
+      tk.Label(hdr,text="🏪  CỬA HÀNG",font=FONT_HEAD,fg=C["cyan"],bg=C["bg"]).pack(side="left",padx=4)
+      self.coin_label=tk.Label(hdr,text="",font=FONT_MED,fg=C["gold"],bg=C["bg"]); self.coin_label.pack(side="right",padx=10)
+      tb=tk.Frame(self,bg=C["bg"],pady=4); tb.pack(fill="x")
+      self.tab_skin=tk.Button(tb,text="🎨  SKIN",font=FONT_MED,width=16,fg=C["cyan"],bg=C["bg3"],relief="flat",bd=0,highlightbackground=C["cyan"],highlightthickness=2,command=lambda:self._switch("skin"),cursor="hand2"); self.tab_skin.pack(side="left",padx=(0,6))
+      self.tab_skill=tk.Button(tb,text="⚡  KỸ NĂNG",font=FONT_MED,width=16,fg=C["white"],bg=C["bg3"],relief="flat",bd=0,highlightbackground=C["border"],highlightthickness=1,command=lambda:self._switch("skill"),cursor="hand2"); self.tab_skill.pack(side="left")
+      sep(self).pack(fill="x",pady=4)
+      self.canvas=tk.Canvas(self,bg=C["bg"],highlightthickness=0)
+      self.sb=tk.Scrollbar(self,orient="vertical",command=self.canvas.yview); self.canvas.configure(yscrollcommand=self.sb.set)
+      self.sb.pack(side="right",fill="y"); self.canvas.pack(side="left",fill="both",expand=True)
+      self.cf=tk.Frame(self.canvas,bg=C["bg"]); self._wid=self.canvas.create_window((0,0),window=self.cf,anchor="nw")
+      self.cf.bind("<Configure>",lambda e:self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+      self.canvas.bind("<Configure>",lambda e:self.canvas.itemconfig(self._wid,width=e.width))
+      ft=tk.Frame(self,bg=C["bg"]); ft.pack(fill="x",pady=8)
+      make_btn(ft,"← QUAY LẠI",command=lambda:app.show("intro"),width=18).pack()
+
+
+  def _switch(self,tab): self._active_tab=tab; self.refresh()
+  def on_show(self): self.refresh()
+
+
+  def refresh(self):
+      self.coin_label.config(text=f"💰  {self.app.coins} xu")
+      if self._active_tab=="skin": self.tab_skin.config(highlightbackground=C["cyan"],highlightthickness=2,fg=C["cyan"]); self.tab_skill.config(highlightbackground=C["border"],highlightthickness=1,fg=C["white"])
+      else: self.tab_skin.config(highlightbackground=C["border"],highlightthickness=1,fg=C["white"]); self.tab_skill.config(highlightbackground=C["green"],highlightthickness=2,fg=C["green"])
+      for w in self.cf.winfo_children(): w.destroy()
+      if self._active_tab=="skin": self._render_skin()
+      else: self._render_skill()
+
+
+  def _render_skin(self):
+      tk.Label(self.cf,text="🎨  SKIN TÀU CHIẾN",font=FONT_HEAD,fg=C["cyan"],bg=C["bg"]).pack(anchor="w",pady=(8,2))
+      tk.Label(self.cf,text="Mua skin để thay đổi ngoại hình. Mỗi skin chỉ cần mua 1 lần.",font=FONT_TINY,fg=C["grey"],bg=C["bg"],wraplength=520,justify="left").pack(anchor="w",pady=(0,8))
+      eq=self.app.equipped_skin()["id"]
+      for sk in self.app.skins: self._skin_row(sk,eq)
+
+
+  def _skin_row(self,skin,eq_id):
+      owned=skin.get("owned",False); equipped=skin["id"]==eq_id; bonus=skin.get("bonus",0); emoji=skin.get("emoji","🎨")
+      bc=C["green"] if equipped else(C["cyan_dim"] if owned else C["border"])
+      row=tk.Frame(self.cf,bg=C["bg3"],highlightbackground=bc,highlightthickness=1,padx=12,pady=7); row.pack(fill="x",pady=3,padx=2)
+      left=tk.Frame(row,bg=C["bg3"]); left.pack(side="left",fill="y")
+      nl=tk.Frame(left,bg=C["bg3"]); nl.pack(anchor="w")
+      fgn=C["green"] if equipped else(C["white"] if owned else C["grey"])
+      tk.Label(nl,text=f"{emoji}  {skin['name']}",font=FONT_MED,fg=fgn,bg=C["bg3"]).pack(side="left")
+      if bonus>0: tk.Label(nl,text=f"  +{bonus} xu/thắng",font=FONT_TINY,fg=C["gold"],bg=C["bg3"]).pack(side="left",padx=6)
+      if equipped: badge,bfg="✅ ĐANG DÙNG",C["green"]
+      elif owned: badge,bfg="🗂 SỞ HỮU",C["cyan"]
+      else: badge,bfg=(f"💰 {skin['price']} xu" if skin["price"]>0 else "MIỄN PHÍ"),C["orange"]
+      tk.Label(left,text=badge,font=FONT_TINY,fg=bfg,bg=C["bg3"]).pack(anchor="w")
+      right=tk.Frame(row,bg=C["bg3"]); right.pack(side="right")
+      if equipped: tk.Label(right,text="★ TRANG BỊ",font=FONT_TINY,fg=C["green"],bg=C["bg3"]).pack()
+      elif owned: make_btn(right,"TRANG BỊ",width=10,accent=C["cyan"],command=lambda sid=skin["id"]:self._equip(sid)).pack()
+      else:
+          can=self.app.coins>=skin["price"]
+          make_btn(right,f"MUA  💰{skin['price']}",width=13,accent=C["gold"],dim=not can,command=lambda sid=skin["id"]:self._buy_skin(sid)).pack()
+
+
+  def _buy_skin(self,sid):
+      s=next((x for x in self.app.skins if x["id"]==sid),None)
+      if not s or s.get("owned"): return
+      if self.app.coins<s["price"]: self.app.toast("Không đủ xu!","warn"); return
+      _ting_play()
+      self.app.coins-=s["price"]; s["owned"]=True; self._equip(sid)
+
+
+  def _equip(self,sid):
+      _ting_play()
+      for s in self.app.skins: s["equipped"]=False
+      s=next(x for x in self.app.skins if x["id"]==sid); s["equipped"]=True
+      self.app.persist(); self.refresh(); self.app.refresh_intro_ui(); self.app.toast("Đã trang bị: "+s["name"],"combo")
+
+
+  def _render_skill(self):
+      tk.Label(self.cf,text="⚡  KỸ NĂNG CHIẾN ĐẤU",font=FONT_HEAD,fg=C["green"],bg=C["bg"]).pack(anchor="w",pady=(8,2))
+      ec=sum(1 for s in self.app.skill_shop if s.get("equipped") and s.get("qty",0)>0)
+      tk.Label(self.cf,text=f"LOADOUT: {ec}/{SKILL_LOADOUT_MAX} skill  —  Trang bị tối đa {SKILL_LOADOUT_MAX}",font=FONT_MED,fg=C["green"] if ec<SKILL_LOADOUT_MAX else C["pink"],bg=C["bg"]).pack(anchor="w",pady=(0,8))
+      for sk in self.app.skill_shop: self._skill_row(sk)
+
+
+  def _skill_row(self,sk):
+      qty=sk.get("qty",0); equipped=sk.get("equipped",False)
+      ec=sum(1 for s in self.app.skill_shop if s.get("equipped") and s.get("qty",0)>0)
+      can_eq=qty>0 and(equipped or ec<SKILL_LOADOUT_MAX)
+      bc=C["green"] if(equipped and qty>0) else(C["cyan_dim"] if qty>0 else C["border"])
+      row=tk.Frame(self.cf,bg=C["bg3"],highlightbackground=bc,highlightthickness=1,padx=10,pady=7); row.pack(fill="x",pady=3,padx=2)
+      left=tk.Frame(row,bg=C["bg3"]); left.pack(side="left",fill="y")
+      nl=tk.Frame(row,bg=C["bg3"]); nl.pack(anchor="w")
+      tk.Label(nl,text=f"{sk['emoji']}  {sk['name']}",font=FONT_MED,fg=C["white"] if qty>0 else C["grey2"],bg=C["bg3"]).pack(side="left")
+      tk.Label(nl,text=f"  ×{qty}" if qty>0 else "  (chưa có)",font=FONT_MED,fg=C["green"] if qty>0 else C["grey2"],bg=C["bg3"]).pack(side="left")
+      if equipped and qty>0: tk.Label(nl,text="  ✅",font=FONT_MED,fg=C["green"],bg=C["bg3"]).pack(side="left")
+      tk.Label(left,text=sk["desc"],font=FONT_TINY,fg=C["grey"],bg=C["bg3"]).pack(anchor="w")
+      right=tk.Frame(row,bg=C["bg3"]); right.pack(side="right")
+      if qty>0:
+          eqt="BỎ TRANG BỊ" if equipped else "TRANG BỊ"; eqa=C["pink"] if equipped else C["green"]
+          make_btn(right,eqt,width=12,accent=eqa,dim=not(can_eq or equipped),command=lambda sid=sk["id"]:self._toggle(sid)).pack(side="right",padx=(4,0))
+      make_btn(right,f"+1  💰{sk['price']}",width=11,accent=C["gold"],dim=self.app.coins<sk["price"],command=lambda sid=sk["id"]:self._buy_skill(sid)).pack(side="right",padx=(0,4))
+
+
+  def _toggle(self,sid):
+      sk=next((s for s in self.app.skill_shop if s["id"]==sid),None)
+      if not sk or sk.get("qty",0)==0: return
+      if sk.get("equipped"): sk["equipped"]=False
+      else:
+          ec=sum(1 for s in self.app.skill_shop if s.get("equipped") and s.get("qty",0)>0)
+          if ec>=SKILL_LOADOUT_MAX: self.app.toast(f"Chỉ trang bị tối đa {SKILL_LOADOUT_MAX} skill!","warn"); return
+          sk["equipped"]=True
+      _ting_play()
+      self.app.persist(); self.refresh()
+
+
+  def _buy_skill(self,sid):
+      sk=next((s for s in self.app.skill_shop if s["id"]==sid),None)
+      if not sk: return
+      if self.app.coins<sk["price"]: self.app.toast("Không đủ xu!","warn"); return
+      _ting_play()
+      self.app.coins-=sk["price"]; sk["qty"]=sk.get("qty",0)+1; self.app.persist(); self.refresh(); self.app.refresh_intro_ui(); self.app.toast(f"Đã mua: {sk['emoji']} {sk['name']} (×{sk['qty']})","combo")
+
+
+
+
+# ── Placement Screen ──────────────────────────────────────────────────────────
+
+
+
+
+class PlacementScreen(BaseScreen):
+   def __init__(self, parent, app):
+       super().__init__(parent, app)
+       self.configure(padx=0, pady=0)
+
+
+       tk.Frame(self, height=3, bg=C["cyan"]).pack(side="top", fill="x")
+       tk.Frame(self, height=3, bg=C["pink"]).pack(side="bottom", fill="x")
+
+
+       self._outer = tk.Frame(self, bg=C["bg"])
+       self._outer.pack(fill="both", expand=True)
+       self._outer.bind("<Configure>", self._on_resize)
+
+
+       self._center = tk.Frame(self._outer, bg=C["bg"])
+
+
+       tk.Label(self._center, text="⚓  SẮP XẾP TÀU CHIẾN",
+                font=("Courier New", 22, "bold"),
+                fg=C["cyan"], bg=C["bg"]).pack(pady=(0, 20))
+
+
+       cols = tk.Frame(self._center, bg=C["bg"])
+       cols.pack()
+
+
+       left = tk.Frame(cols, bg=C["bg"], width=360)
+       left.pack(side="left", fill="y", padx=(0, 48))
+       left.pack_propagate(False)
+
+
+       tk.Label(left, text="TÀU CỦA BẠN — CHỌN ĐỂ ĐẶT",
+                font=FONT_SMALL, fg=C["cyan_dim"], bg=C["bg"]).pack(anchor="w", pady=(0, 6))
+
+
+       self.ship_list = tk.Frame(left, bg=C["bg"])
+       self.ship_list.pack(fill="x")
+
+
+       sep(left, C["border"]).pack(fill="x", pady=10)
+
+
+       row1 = tk.Frame(left, bg=C["bg"])
+       row1.pack(fill="x", pady=(0, 5))
+       self.rotate_btn = tk.Button(
+           row1, text="↺  XOAY (NGANG)", command=self.rotate,
+           font=FONT_SMALL, fg=C["gold"], bg=C["bg3"], relief="flat", bd=0,
+           activebackground=C["bg2"], activeforeground=C["white"],
+           highlightbackground=C["gold"], highlightthickness=1,
+           padx=10, pady=8, cursor="hand2")
+       self.rotate_btn.pack(side="left", fill="x", expand=True, padx=(0, 5))
+       tk.Button(row1, text="🗑  XÓA", command=self.clear,
+                 font=FONT_SMALL, fg=C["orange"], bg=C["bg3"], relief="flat", bd=0,
+                 activebackground=C["bg2"], activeforeground=C["white"],
+                 highlightbackground=C["orange"], highlightthickness=1,
+                 padx=10, pady=8, cursor="hand2"
+                 ).pack(side="left", fill="x", expand=True)
+
+
+       tk.Button(left, text="🎲  TỰ ĐỘNG XẾP", command=self.auto_place,
+                 font=FONT_SMALL, fg=C["green"], bg=C["bg3"], relief="flat", bd=0,
+                 activebackground=C["bg2"], activeforeground=C["white"],
+                 highlightbackground=C["green"], highlightthickness=1,
+                 padx=10, pady=8, cursor="hand2"
+                 ).pack(fill="x", pady=(0, 5))
+
+
+       self.confirm_btn = tk.Button(
+           left, text="✅  XÁC NHẬN", command=app.confirm_placement,
+           font=FONT_SMALL, fg=C["grey2"], bg=C["bg3"], relief="flat", bd=0,
+           activebackground=C["bg2"], activeforeground=C["white"],
+           highlightbackground=C["grey2"], highlightthickness=1,
+           padx=10, pady=8, state="disabled")
+       self.confirm_btn.pack(fill="x", pady=(0, 10))
+
+
+       self.hint = tk.Label(left, text="Chọn tàu → Click ô trên bản đồ để đặt",
+                            font=FONT_SMALL, fg=C["grey"], bg=C["bg"],
+                            wraplength=340, justify="center")
+       self.hint.pack(fill="x", pady=(0, 10))
+
+
+       sep(left, C["border"]).pack(fill="x", pady=(0, 10))
+       tk.Button(left, text="← MENU", command=lambda: app.show("intro"),
+                 font=FONT_SMALL, fg=C["grey"], bg=C["bg3"], relief="flat", bd=0,
+                 activebackground=C["bg2"], activeforeground=C["white"],
+                 highlightbackground=C["border"], highlightthickness=1,
+                 padx=10, pady=8, cursor="hand2"
+                 ).pack(fill="x")
+
+
+       right = tk.Frame(cols, bg=C["bg"])
+       right.pack(side="left", anchor="n")
+
+
+       tk.Label(right, text="BẢN ĐỒ CỦA BẠN",
+                font=FONT_SMALL, fg=C["cyan_dim"], bg=C["bg"]).pack(anchor="w", pady=(0, 8))
+
+
+       gf = tk.Frame(right, bg=C["bg"])
+       gf.pack()
+       self.cells = {}
+       self._build_grid(gf)
+
+
+   def _on_resize(self, event):
+       self._center.update_idletasks()
+       cw = self._center.winfo_reqwidth()
+       ch = self._center.winfo_reqheight()
+       x = max(20, (event.width  - cw) // 2)
+       y = max(20, (event.height - ch) // 2)
+       self._center.place(x=x, y=y)
+
+
+   def on_show(self): self.refresh()
+
+
+   def _build_grid(self, gf):
+       tk.Label(gf, text="", width=2, font=FONT_SMALL,
+                fg=C["grey"], bg=C["bg"]).grid(row=0, column=0)
+       for c in range(10):
+           tk.Label(gf, text=str(c + 1), width=5, font=FONT_SMALL,
+                    fg=C["cyan_dim"], bg=C["bg"]).grid(row=0, column=c + 1)
+       for r in range(10):
+           tk.Label(gf, text=ROWS[r], width=2, font=FONT_SMALL,
+                    fg=C["cyan_dim"], bg=C["bg"]).grid(row=r + 1, column=0)
+           for c in range(10):
+               b = tk.Button(gf, text=" ", width=5, height=2,
+                             font=("Courier New", 11), fg=C["grey"], bg=C["bg2"],
+                             relief="flat", bd=0, activebackground=C["cyan_dim"],
+                             highlightbackground=C["border"], highlightthickness=1,
+                             cursor="crosshair",
+                             command=lambda rr=r, cc=c: self.place_click(rr, cc))
+               b.grid(row=r + 1, column=c + 1, padx=2, pady=2)
+               self.cells[(r, c)] = b
+
+
+   def refresh(self):
+       for w in self.ship_list.winfo_children():
+           w.destroy()
+       for i, cfg in enumerate(SHIP_CONFIGS):
+           sh = self.app.player_ships[i]
+           placed = len(sh.positions) > 0
+           is_sel = self.app.selected_ship_idx == i
+           border_col = C["gold"] if is_sel else (C["green_dim"] if placed else C["border"])
+           bg_col = C["bg3"] if is_sel else C["bg2"]
+           row = tk.Frame(self.ship_list, bg=bg_col,
+                          highlightbackground=border_col, highlightthickness=1,
+                          padx=10, pady=7)
+           row.pack(fill="x", pady=3)
+           sq = tk.Frame(row, bg=bg_col)
+           sq.pack(side="left", padx=(0, 10))
+           sq_col = C["green"] if placed else (C["gold"] if is_sel else C["grey2"])
+
+
+           if cfg.get("shape") == "square":
+               # Hiển thị tàu vuông dạng 2 hàng × 2 cột
+               grid_f = tk.Frame(sq, bg=bg_col)
+               grid_f.pack()
+               for rr in range(2):
+                   rowf = tk.Frame(grid_f, bg=bg_col)
+                   rowf.pack()
+                   for cc in range(2):
+                       tk.Label(rowf, text="■", font=("Courier New", 10, "bold"),
+                                fg=sq_col, bg=bg_col).pack(side="left")
+           else:
+               for _ in range(cfg["size"]):
+                   tk.Label(sq, text="■", font=("Courier New", 10, "bold"),
+                            fg=sq_col, bg=bg_col).pack(side="left")
+
+
+           info = tk.Frame(row, bg=bg_col)
+           info.pack(side="left", fill="y")
+           name_fg = C["gold"] if is_sel else (C["green"] if placed else C["white"])
+           tk.Label(info, text=f"{cfg['emoji']}  {cfg['name']}",
+                    font=FONT_MED, fg=name_fg, bg=bg_col, anchor="w").pack(anchor="w")
+
+
+           if cfg.get("shape") == "square":
+               size_txt = "Kích thước 2×2"
+           else:
+               size_txt = f"Kích thước 1×{cfg['size']}"
+           tk.Label(info, text=size_txt,
+                    font=FONT_SMALL, fg=C["cyan_dim"] if placed else C["grey"],
+                    bg=bg_col).pack(anchor="w")
+
+
+           if placed:
+               tk.Label(row, text="✓", font=FONT_HEAD,
+                        fg=C["green"], bg=bg_col).pack(side="right", padx=6)
+           else:
+               for widget in [row] + list(row.winfo_children()):
+                   widget.bind("<Button-1>", lambda e, idx=i: self.select_ship(idx))
+               row.config(cursor="hand2")
+
+
+       ready = (self.app.human_board is not None
+                and len(self.app.human_board.ships) == len(SHIP_CONFIGS))
+       if ready:
+           self.confirm_btn.config(state="normal", fg=C["gold"],
+                                   highlightbackground=C["gold"])
+       else:
+           self.confirm_btn.config(state="disabled", fg=C["grey2"],
+                                   highlightbackground=C["grey2"])
+
+
+       # Chỉ hiển thị nút xoay nếu tàu đang chọn KHÔNG phải tàu vuông
+       idx = self.app.selected_ship_idx
+       is_square_selected = (idx is not None and
+                             SHIP_CONFIGS[idx].get("shape") == "square")
+       if is_square_selected:
+           self.rotate_btn.config(text="↺  XOAY (N/A)", fg=C["grey2"],
+                                  state="disabled",
+                                  highlightbackground=C["grey2"])
+       else:
+           ori = "NGANG" if self.app.orientation == "h" else "DỌC"
+           self.rotate_btn.config(text=f"↺  XOAY ({ori})", fg=C["gold"],
+                                  state="normal",
+                                  highlightbackground=C["gold"])
+
+
+       self._repaint()
+
+
+   def _repaint(self):
+       board = self.app.human_board
+       if not board: return
+       for r in range(10):
+           for c in range(10):
+               b = self.cells[(r, c)]
+               if board.grid[r][c]:
+                   b.config(text="■", bg=C["ship_bg"], fg=C["green"])
+               else:
+                   b.config(text=" ", bg=C["bg2"], fg=C["grey"])
+
+
+   def select_ship(self, idx):
+       if self.app.player_ships[idx].positions: return
+       self.app.selected_ship_idx = idx
+       cfg = SHIP_CONFIGS[idx]
+       if cfg.get("shape") == "square":
+           self.hint.config(
+               text=f"Đặt: {cfg['name']} (2×2) — Click ô góc trên-trái",
+               fg=C["gold"])
+       else:
+           self.hint.config(
+               text=f"Đặt: {cfg['name']} ({cfg['size']} ô) — Nhấn XOAY để đổi hướng",
+               fg=C["gold"])
+       self.refresh()
+
+
+   def rotate(self):
+       # Bỏ qua nếu đang chọn tàu vuông
+       idx = self.app.selected_ship_idx
+       if idx is not None and SHIP_CONFIGS[idx].get("shape") == "square":
+           return
+       self.app.orientation = "v" if self.app.orientation == "h" else "h"
+       self.refresh()
+       self.app.toast("Đổi hướng đặt tàu", "info")
+
+
+   def clear(self):
+       self.app.human_board = Board(10)
+       self.app.player_ships = [Ship(cfg["name"], cfg["size"], shape=cfg.get("shape","line")) for cfg in SHIP_CONFIGS]
+       self.app.selected_ship_idx = None
+       self.hint.config(text="Chọn tàu → Click ô trên bản đồ để đặt", fg=C["grey"])
+       self.refresh()
+
+
+   def auto_place(self):
+       self.app.human_board = Board(10)
+       self.app.human_board.auto_place(SHIP_CONFIGS)
+       self.app.player_ships = self.app.human_board.ships[:]
+       self.app.selected_ship_idx = None
+       self.hint.config(text="✅ Tự động xếp xong — Nhấn XÁC NHẬN", fg=C["green"])
+       self.refresh()
+
+
+   def place_click(self, r, c):
+       if self.app.selected_ship_idx is None:
+           self.app.toast("Chọn tàu trước!", "warn"); return
+       board = self.app.human_board
+       idx = self.app.selected_ship_idx
+       ship = self.app.player_ships[idx]
+       if ship.positions: return
+       ori = self.app.orientation
+       if not board.can_place(ship, r, c, ori):
+           self.app.toast("Không thể đặt ở đây!", "warn"); return
+       board.place_ship(ship, r, c, ori)
+       self.app.selected_ship_idx = None
+       for i, s in enumerate(self.app.player_ships):
+           if not s.positions:
+               self.app.selected_ship_idx = i; break
+       if self.app.selected_ship_idx is None:
+           self.hint.config(text="✅ Tất cả tàu đã được đặt — Nhấn XÁC NHẬN", fg=C["green"])
+       else:
+           idx = self.app.selected_ship_idx
+           cfg = SHIP_CONFIGS[idx]
+           if cfg.get("shape") == "square":
+               self.hint.config(text=f"Đặt: {cfg['name']} (2×2) — Click ô góc trên-trái", fg=C["gold"])
+           else:
+               self.hint.config(text=f"Đặt: {cfg['name']} ({cfg['size']} ô)", fg=C["gold"])
+       self.refresh()
+
+
+
+
+# ── Battle Screen ─────────────────────────────────────────────────────────────
+
+
+class BattleScreen(BaseScreen):
+   TIMER_SECONDS = 30
+
+
+   def __init__(self, parent, app):
+       super().__init__(parent, app)
+       self.configure(padx=0, pady=0)
+       self._timer_id = None
+       self._time_left = 30
+
+
+       hdr = tk.Frame(self, bg=C["bg2"],
+                      highlightbackground=C["border"], highlightthickness=1,
+                      height=70)
+       hdr.pack(side="top", fill="x")
+       hdr.pack_propagate(False)
+
+
+       logo_f = tk.Frame(hdr, bg=C["bg2"])
+       logo_f.place(relx=0, rely=0.5, anchor="w", x=30)
+       tk.Label(logo_f, text="✕", font=("Courier New", 14, "bold"),
+                fg=C["cyan"], bg=C["bg2"]).pack(side="left", padx=(0, 8))
+       tk.Label(logo_f, text="NAVAL STRIKE", font=("Courier New", 14, "bold"),
+                fg=C["cyan"], bg=C["bg2"]).pack(side="left")
+
+
+       stats_f = tk.Frame(hdr, bg=C["bg2"])
+       stats_f.place(relx=1.0, rely=0.5, anchor="e", x=-30)
+
+
+       self.score_lbl = tk.Label(stats_f, text="ĐIỂM: 0",
+                                  font=FONT_MED, fg=C["white"], bg=C["bg2"])
+       self.score_lbl.pack(side="left", padx=(0, 20))
+
+
+       self.combo_lbl = tk.Label(stats_f, text="CHUỖI: x0",
+                                  font=FONT_MED, fg=C["white"], bg=C["bg2"])
+       self.combo_lbl.pack(side="left", padx=(0, 20))
+
+
+       self.round_lbl = tk.Label(stats_f, text="VÒNG: 1",
+                                  font=FONT_MED, fg=C["white"], bg=C["bg2"])
+       self.round_lbl.pack(side="left", padx=(0, 20))
+
+
+       self.turn_lbl = tk.Label(stats_f, text="[ LƯỢT BẠN ]",
+                                 font=FONT_MED, fg=C["cyan"], bg=C["bg2"],
+                                 highlightbackground=C["cyan"], highlightthickness=1,
+                                 padx=8, pady=2)
+       self.turn_lbl.pack(side="left")
+
+
+       content = tk.Frame(self, bg=C["bg"])
+       content.pack(fill="both", expand=True, padx=20, pady=12)
+
+
+       content.grid_columnconfigure(0, weight=35)
+       content.grid_columnconfigure(1, weight=30)
+       content.grid_columnconfigure(2, weight=35)
+       content.grid_rowconfigure(0, weight=1)
+
+
+       left_panel = tk.Frame(content, bg=C["bg"])
+       left_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 40))
+
+
+       tk.Label(left_panel, text="🛡  BẢN ĐỒ CỦA BẠN",
+                font=FONT_HEAD, fg=C["green"], bg=C["bg"]).pack(
+                    anchor="center", pady=(0, 10))
+
+
+       grid_wrap_l = tk.Frame(left_panel, bg=C["bg"])
+       grid_wrap_l.pack(anchor="center")
+       self.player_grid = GridWidget(grid_wrap_l, click_cb=None)
+       self.player_grid.pack()
+
+
+       self.player_status = ShipStatusWidget(left_panel, reveal_ships=True)
+       self.player_status.pack(anchor="center", pady=(20, 0))
+
+
+       mid_panel = tk.Frame(content, bg=C["bg"])
+       mid_panel.grid(row=0, column=1, sticky="nsew", padx=0)
+       mid_panel.grid_propagate(False)
+
+
+       log_hdr = tk.Frame(mid_panel, bg=C["bg"])
+       log_hdr.pack(fill="x", pady=(0, 4))
+       tk.Label(log_hdr, text="BATTLE LOG", font=FONT_MED,
+                fg=C["cyan_dim"], bg=C["bg"]).pack(side="left")
+       self.timer_label = tk.Label(log_hdr, text="⏱ 30s",
+                                    font=FONT_MED, fg=C["cyan"], bg=C["bg"])
+       self.timer_label.pack(side="right")
+
+
+       log_frame = tk.Frame(mid_panel, bg=C["bg2"],
+                            highlightbackground=C["border"], highlightthickness=1,
+                            height=260)
+       log_frame.pack(fill="x", pady=(0, 20))
+       log_frame.pack_propagate(False)
+       log_inner = tk.Frame(log_frame, bg=C["bg2"])
+       log_inner.pack(fill="both", expand=True)
+       log_inner.grid_rowconfigure(0, weight=1)
+       log_inner.grid_columnconfigure(0, weight=1)
+       self.log = tk.Text(log_inner, state="disabled", font=FONT_LOG,
+                           bg=C["bg2"], fg=C["white"],
+                           insertbackground=C["cyan"], relief="flat",
+                           wrap="word", padx=8, pady=6)
+       self.log.grid(row=0, column=0, sticky="nsew")
+       log_sb = tk.Scrollbar(log_inner, orient="vertical", command=self.log.yview)
+       log_sb.grid(row=0, column=1, sticky="ns")
+       self.log.configure(yscrollcommand=log_sb.set)
+       self.log.tag_config("system", foreground=C["cyan_dim"])
+       self.log.tag_config("hit", foreground=C["orange"])
+       self.log.tag_config("sunk", foreground=C["pink"])
+       self.log.tag_config("miss", foreground=C["grey"])
+       self.log.tag_config("ai", foreground=C["pink"])
+       self.log.tag_config("combo", foreground=C["gold"])
+
+
+       skill_hdr = tk.Frame(mid_panel, bg=C["bg3"],
+                             highlightbackground=C["border"], highlightthickness=1)
+       skill_hdr.pack(fill="x")
+       tk.Label(skill_hdr, text="⚡  KỸ NĂNG", font=FONT_MED,
+                fg=C["green"], bg=C["bg3"], padx=10, pady=5).pack(side="left")
+
+
+       skill_outer = tk.Frame(mid_panel, bg=C["bg3"],
+                               highlightbackground=C["border"], highlightthickness=1,
+                               height=170)
+       skill_outer.pack(fill="x", pady=(0, 0))
+       skill_outer.pack_propagate(False)
+       self.skill_btn_frame = tk.Frame(skill_outer, bg=C["bg3"])
+       self.skill_btn_frame.pack(fill="both", expand=True, padx=6, pady=6)
+       self._skill_buttons = {}
+
+
+       sep(mid_panel, C["border"]).pack(fill="x", pady=(14, 6))
+       make_btn(mid_panel, "← MENU", command=lambda: app.show("intro"),
+                width=20).pack(fill="x")
+
+
+       right_panel = tk.Frame(content, bg=C["bg"])
+       right_panel.grid(row=0, column=2, sticky="nsew", padx=(40, 0))
+
+
+       tk.Label(right_panel, text="🎯  BẢN ĐỒ KẺ ĐỊCH",
+                font=FONT_HEAD, fg=C["pink"], bg=C["bg"]).pack(
+                    anchor="center", pady=(0, 10))
+
+
+       grid_wrap_r = tk.Frame(right_panel, bg=C["bg"])
+       grid_wrap_r.pack(anchor="center")
+       self.enemy_grid = GridWidget(grid_wrap_r, click_cb=self.on_enemy_click)
+       self.enemy_grid.pack()
+
+
+       self.enemy_status = ShipStatusWidget(right_panel, reveal_ships=False)
+       self.enemy_status.pack(anchor="center", pady=(20, 0))
+
+
+   def start_timer(self):
+       self.stop_timer()
+       self._time_left = self.TIMER_SECONDS
+       self._tick()
+
+
+   def stop_timer(self):
+       if self._timer_id:
+           self.after_cancel(self._timer_id)
+           self._timer_id = None
+       self.timer_label.config(text="⏱ --s", fg=C["grey"])
+
+
+   def _tick(self):
+       if self.app.phase != "battle":
+           self.stop_timer(); return
+       t = self._time_left
+       col = C["green"] if t > 15 else (C["gold"] if t > 7 else C["pink"])
+       self.timer_label.config(text=f"⏱ {t:02d}s", fg=col)
+       if t <= 0:
+           self._on_timeout(); return
+       self._time_left -= 1
+       self._timer_id = self.after(1000, self._tick)
+
+
+   def _on_timeout(self):
+       self._timer_id = None
+       if self.app.phase != "battle": return
+       if self.app.player_turn:
+           self.app.battle_log("⏰ HẾT GIỜ! Bạn mất lượt!", "system")
+           self.app.toast("⏰ HẾT GIỜ — mất lượt!", "warn")
+           self.app.active_skill = None
+           self.app.combo = 0
+           self.app.player_turn = False
+           self.app.refresh_battle_ui()
+           self.app.after(400, self.app.ai_turn)
+       else:
+           self.app.battle_log("⏰ MÁY hết giờ — đến lượt bạn!", "system")
+           self.app.player_turn = True
+           self.app.refresh_battle_ui()
+           self.start_timer()
+
+
+   def on_show(self):
+       self.clear_log()
+       self._rebuild_skill_btns()
+       self._init_status()
+       self.refresh_ui()
+       self.refresh_grids()
+       self.start_timer()
+
+
+   def _init_status(self):
+       if self.app.human_board:
+           self.player_status.init_ships(self.app.human_board.ships)
+       if self.app.ai_board:
+           self.enemy_status.init_ships(self.app.ai_board.ships)
+
+
+   def clear_log(self):
+       self.log.config(state="normal")
+       self.log.delete("1.0", "end")
+       self.log.config(state="disabled")
+
+
+   def add_log(self, msg, tag="system"):
+       self.log.config(state="normal")
+       self.log.insert("end", msg + "\n", tag)
+       self.log.see("end")
+       self.log.config(state="disabled")
+
+
+   def _rebuild_skill_btns(self):
+       for w in self.skill_btn_frame.winfo_children():
+           w.destroy()
+       self._skill_buttons.clear()
+       meta = {sk["id"]: sk for sk in DEFAULT_SKILL_SHOP}
+       for sid in self.app.skills:
+           m = meta.get(sid)
+           if not m: continue
+           btn = tk.Button(
+               self.skill_btn_frame,
+               text=f"{m['emoji']}  {m['name']}",
+               font=FONT_MED, fg=C["green"], bg=C["bg2"],
+               relief="flat", bd=0,
+               activebackground=C["bg3"], activeforeground=C["white"],
+               highlightbackground=C["green_dim"], highlightthickness=1,
+               padx=10, pady=6, cursor="hand2",
+               command=lambda s=sid: self.app.use_skill(s))
+           btn.pack(fill="x", pady=2)
+           qty_lbl = tk.Label(btn, text=f"×{self.app.skills[sid]}",
+                              font=FONT_MED, fg=C["cyan_dim"], bg=C["bg2"])
+           qty_lbl.place(relx=1.0, rely=0.5, anchor="e", x=-8)
+           self._skill_buttons[sid] = (btn, qty_lbl)
+
+
+   def refresh_ui(self):
+       a = self.app
+       is_player = a.player_turn
+       tc = C["cyan"] if is_player else C["pink"]
+       tt = "[ LƯỢT BẠN ]" if is_player else "[ LƯỢT MÁY ]"
+
+
+       self.score_lbl.config(text=f"ĐIỂM: {a.score}")
+       self.combo_lbl.config(text=f"CHUỖI: x{a.combo}")
+       self.round_lbl.config(text=f"VÒNG: {a.round}")
+       self.turn_lbl.config(text=tt, fg=tc, highlightbackground=tc)
+
+
+       if a.active_skill:
+           self.turn_lbl.config(
+               text=f"SKILL: {a.active_skill.upper()}",
+               fg=C["gold"], highlightbackground=C["gold"])
+
+
+       meta = {sk["id"]: sk for sk in DEFAULT_SKILL_SHOP}
+       for sid, (btn, qty_lbl) in self._skill_buttons.items():
+           qty = a.skills.get(sid, 0)
+           m = meta.get(sid, {})
+           active = is_player and qty > 0
+           btn.config(
+               text=f"{m.get('emoji', '')}  {m.get('name', sid)}",
+               state="normal" if active else "disabled",
+               fg=C["green"] if active else C["grey2"],
+               highlightbackground=C["green_dim"] if active else C["border"])
+           qty_lbl.config(text=f"×{qty}",
+                          fg=C["cyan_dim"] if active else C["grey2"],
+                          bg=C["bg2"])
+
+
+   def refresh_grids(self):
+       a = self.app
+       if not a.human_board or not a.ai_board: return
+       self.player_grid.paint_from_board(a.human_board, reveal_ships=True, show_shots=True)
+       self.enemy_grid.paint_from_board(a.ai_board, reveal_ships=False, show_shots=True)
+       self.player_status.update_status(a.human_board.ships)
+       self.enemy_status.update_status(a.ai_board.ships)
+
+
+   def on_enemy_click(self, r, c):
+       self.app.player_fire(r, c)
+
+
+
+
+# ── Game Over Screen ──────────────────────────────────────────────────────────
+
+
+
+
+class GameOverScreen(BaseScreen):
+  def __init__(self,parent,app):
+      super().__init__(parent,app); self.configure(padx=40,pady=0)
+      tk.Frame(self,height=4,bg=C["pink"]).pack(fill="x")
+      inner=tk.Frame(self,bg=C["bg"],pady=40); inner.pack(fill="both",expand=True)
+      self.title=tk.Label(inner,text="",font=("Courier New",36,"bold"),bg=C["bg"]); self.title.pack(pady=10)
+      tk.Label(inner,text="━"*48,font=("Courier New",10),fg=C["border"],bg=C["bg"]).pack()
+      self.subtitle=tk.Label(inner,text="",font=FONT_HEAD,fg=C["grey"],bg=C["bg"]); self.subtitle.pack(pady=8)
+      self.stats=tk.Label(inner,text="",font=FONT_MED,fg=C["white"],bg=C["bg"]); self.stats.pack(pady=12)
+      self.coins_lbl=tk.Label(inner,text="",font=FONT_MED,fg=C["gold"],bg=C["bg"]); self.coins_lbl.pack(pady=8)
+      btns=tk.Frame(inner,bg=C["bg"]); btns.pack(pady=24)
+      make_btn(btns,"▶  CHƠI LẠI",command=self.play_again,width=18,accent=C["cyan"]).grid(row=0,column=0,padx=12)
+      make_btn(btns,"⇦  MENU",command=lambda:app.show("intro"),width=18,accent=C["grey"]).grid(row=0,column=1,padx=12)
+      tk.Frame(self,height=4,bg=C["cyan"]).pack(fill="x",side="bottom")
+
+
+  def set_result(self,win,coins_earned,score,hits,turns,total_coins,skin_bonus=0):
+      if win: self.title.config(text="🏆  CHIẾN THẮNG!",fg=C["green"]); self.subtitle.config(text="Toàn bộ tàu địch đã bị đánh chìm!",fg=C["cyan"])
+      else: self.title.config(text="💀  THẤT BẠI!",fg=C["pink"]); self.subtitle.config(text="Tàu của bạn đã bị xóa sổ...",fg=C["pink_dim"])
+      self.stats.config(text=f"ĐIỂM: {score}    |    TRÚNG: {hits}    |    LƯỢT: {turns}")
+      ct=f"💰 +{coins_earned} xu  (gồm +{skin_bonus} bonus skin)   ·   Tổng: {total_coins} xu" if win and skin_bonus>0 else f"💰 +{coins_earned} xu nhận được   ·   Tổng: {total_coins} xu"
+      self.coins_lbl.config(text=ct)
+
+
+  def play_again(self): self.app.round+=1; self.app.start_placement()
+
+
+
+
+if __name__=="__main__":
+  random.seed()
+  App().mainloop()
